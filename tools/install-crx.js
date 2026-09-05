@@ -43,6 +43,10 @@
  *   --unpack-dir <dir> Where to unpack the CRX (default: alongside the profile).
  *   --file <json>      Read extension IDs from a JSON export ({extensions:[ids]}).
  *   --crx-dir <dir>    Directory containing <id>.crx files (used with --file).
+ *   --register-id <id> Register an already-unpacked extension (no CRX parsing).
+ *   --register-path <p> Absolute path to that extension's folder (must contain
+ *                      manifest.json). Used together with --register-id when the
+ *                      agent installs a copy of an already-installed extension.
  */
 
 const fs = require('fs');
@@ -209,6 +213,8 @@ function parseArgs(argv) {
     else if (a === '--unpack-dir') opts.unpackDir = argv[++i];
     else if (a === '--file') opts.file = argv[++i];
     else if (a === '--crx-dir') opts.crxDir = argv[++i];
+    else if (a === '--register-id') opts.registerId = argv[++i];
+    else if (a === '--register-path') opts.registerPath = argv[++i];
     else opts.files.push(a);
   }
   return opts;
@@ -277,15 +283,6 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const log = (m) => console.log(m);
 
-  if (!opts.files.length && !opts.file) {
-    console.log('Usage: node tools/install-crx.js <file.crx> [...] | --file <ids.json> [--crx-dir <dir>] [options]');
-    process.exit(1);
-  }
-
-  const crxFiles = resolveCrxFiles(opts);
-
-  if (!crxFiles.length) { console.error('No .crx files found.'); process.exit(1); }
-
   const profileDir = path.join(profileRoot(opts.browser), opts.profile);
   const unpackRoot = opts.unpackDir ? path.resolve(opts.unpackDir) : profileRoot(opts.browser);
   const prefFiles = findPrefFiles(profileDir, log);
@@ -295,37 +292,69 @@ async function main() {
   console.log(`Mode: ${opts.dryRun ? 'DRY-RUN (no writes)' : 'INSTALL'}\n`);
 
   const plans = [];
-  for (const crx of crxFiles) {
-    try {
-      const { publicKey, zipStart } = parseCrx(crx);
-      const id = deriveExtensionId(publicKey);
-      plans.push({ crx, id, publicKey, zipStart });
-    } catch (e) {
-      console.error(`! ${path.basename(crx)}: ${e.message}`);
+
+  // Mode A: register an already-unpacked extension folder (no CRX parsing).
+  if (opts.registerId && opts.registerPath) {
+    if (!/^[a-p]{32}$/.test(opts.registerId)) {
+      console.error('! invalid --register-id (expected 32 chars from a-p)');
+      process.exit(1);
     }
+    const unpacked = path.resolve(opts.registerPath);
+    if (!fs.existsSync(path.join(unpacked, 'manifest.json'))) {
+      console.error(`! no manifest.json in ${unpacked}`);
+      process.exit(1);
+    }
+    plans.push({ id: opts.registerId, unpacked, existing: true });
+  }
+
+  // Mode B: install one or more .crx files.
+  if (!plans.length) {
+    if (!opts.files.length && !opts.file) {
+      console.log('Usage: node tools/install-crx.js <file.crx> [...] | --file <ids.json> [--crx-dir <dir>] [options]');
+      console.log('       node tools/install-crx.js --register-id <id> --register-path <dir>');
+      process.exit(1);
+    }
+    const crxFiles = resolveCrxFiles(opts);
+    if (!crxFiles.length) { console.error('No .crx files found.'); process.exit(1); }
+    for (const crx of crxFiles) {
+      try {
+        const { publicKey, zipStart } = parseCrx(crx);
+        const id = deriveExtensionId(publicKey);
+        plans.push({ crx, id, publicKey, zipStart });
+      } catch (e) {
+        console.error(`! ${path.basename(crx)}: ${e.message}`);
+      }
+    }
+    if (!plans.length) process.exit(1);
   }
 
   for (const p of plans) {
-    const unpacked = path.join(unpackRoot, 'ExtensionSync', p.id);
+    const unpacked = p.existing ? p.unpacked : path.join(unpackRoot, 'ExtensionSync', p.id);
     let size = 'n/a';
-    try { size = fs.statSync(p.crx).size + ' bytes'; } catch {}
+    try { size = p.existing ? 'pre-unpacked folder' : fs.statSync(p.crx).size + ' bytes'; } catch {}
     console.log(`\n[${p.id}]`);
-    console.log(`  file     : ${p.crx} (${size})`);
+    if (!p.existing) console.log(`  file     : ${p.crx} (${size})`);
     console.log(`  unpacked : ${unpacked}`);
     if (opts.dryRun) continue;
 
-    // Unpack the ZIP payload (after the CRX header) into the extension dir.
-    const buf = fs.readFileSync(p.crx);
-    const zip = buf.slice(p.zipStart);
-    fs.mkdirSync(unpacked, { recursive: true });
-    await unpackZip(zip, unpacked);
-    console.log('  extracting: ok');
+    if (!p.existing) {
+      // Unpack the ZIP payload (after the CRX header) into the extension dir.
+      const buf = fs.readFileSync(p.crx);
+      const zip = buf.slice(p.zipStart);
+      fs.mkdirSync(unpacked, { recursive: true });
+      await unpackZip(zip, unpacked);
+      console.log('  extracting: ok');
+    }
 
     // Register in Preferences / Secure Preferences.
     for (const prefPath of prefFiles) {
       const json = readJsonFile(prefPath);
       json.extensions = json.extensions || {};
       json.extensions.settings = json.extensions.settings || {};
+      // Unpacked (developer-mode) extensions only load when developer mode is
+      // enabled in the UI, so make sure the profile flag is on.
+      json.extensions.ui = json.extensions.ui || {};
+      json.extensions.ui.developer_mode = true;
       json.extensions.settings[p.id] = {
         path: unpacked,
         state: 1, // ENABLED

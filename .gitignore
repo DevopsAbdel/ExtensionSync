@@ -22,3 +22,8 @@ Thumbs.db
 # Local backup artifacts
 *.backup.json
 sample-backup.json
+
+# Local agent tooling (skills-manager installs)
+.agents/
+.claude/
+skills-lock.json

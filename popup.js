@@ -1346,17 +1346,60 @@ dom.storeSort.addEventListener('change', async () => {
 });
 
 /**
- * "Install Selected" exports the chosen store IDs to a JSON file in the
- * Downloads folder. The user then runs tools/install-extensions.cmd once,
- * which batch-installs the matching <id>.crx files into the browser profile.
+ * "Install Selected" installs the chosen store extensions fully automatically:
+ * the selected IDs are POSTed to the local agent (the CORS proxy server on
+ * localhost:8123), which closes the browser, batch-installs the matching
+ * <id>.crx files as developer-mode extensions, and relaunches the browser.
  *
- * Chrome/Brave sandbox extensions, so the popup cannot run the script itself;
- * it delivers the ID list the script needs.
+ * A Chrome extension is sandboxed and cannot run .cmd / node itself, so the
+ * local agent (tools/cors-proxy-node.js) does that work. If the agent is not
+ * running, the IDs are still exported to Downloads so the user can run
+ * tools/install-extensions.cmd manually.
  */
 async function installSelectedStoreResults() {
   const ids = [...state.storeSelection];
   if (ids.length === 0) return;
 
+  const agent = await localAgentUrl();
+  if (agent) {
+    showCallout(`Installing ${ids.length} extensions — your browser will close and reopen…`, 'success');
+    dom.installStoreBtn.disabled = true;
+    // Give the callout a moment to render before the browser is killed.
+    setTimeout(async () => {
+      try {
+        const res = await fetch(`${agent}/install`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids })
+        });
+        const data = await res.json().catch(() => null);
+        if (res.status === 202) {
+          const text = data?.missing
+            ? `Installing ${data.present}/${ids.length} — ${data.missing} not found (no .crx in the crx folder, and not installed on this PC).`
+            : `Installing ${ids.length} extensions…`;
+          console.log(`[ExtensionSync] agent accepted: ${JSON.stringify(data)}`);
+          showCallout(text, 'success');
+        } else if (res.status === 409) {
+          showCallout('An install is already running. Wait for it to finish.', 'error');
+        } else {
+          showCallout(`Install rejected (${res.status}). See tools/install.log.`, 'error');
+        }
+      } catch (err) {
+        console.warn('[ExtensionSync] agent unreachable, falling back to export:', err);
+        await exportInstallIds(ids);
+      } finally {
+        dom.installStoreBtn.disabled = false;
+      }
+    }, 600);
+    return;
+  }
+
+  // No local agent configured/running — fall back to the manual export.
+  await exportInstallIds(ids);
+}
+
+/** Downloads extensionsync-install.json for tools/install-extensions.cmd. */
+async function exportInstallIds(ids) {
   try {
     const json = JSON.stringify({ generated: Date.now(), extensions: ids }, null, 2);
     const dataUrl = `data:application/json;base64,${btoa(unescape(encodeURIComponent(json)))}`;
@@ -1370,6 +1413,33 @@ async function installSelectedStoreResults() {
   } catch (err) {
     console.error('[ExtensionSync] export failed:', err);
     showCallout('Failed to export IDs.', 'error');
+  }
+}
+
+/**
+ * Resolves the local agent base URL. Prefers the user-configured proxy when
+ * it runs on localhost; otherwise falls back to the default local agent on
+ * port 8123. Returns null when no local agent is plausible.
+ */
+async function localAgentUrl() {
+  const sres = await sendToBackground({ type: 'GET_STORE_PROXY' });
+  const configured = sres?.ok ? sres.proxy : '';
+  if (configured) {
+    try {
+      const u = new URL(configured);
+      if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+        return u.origin;
+      }
+    } catch {}
+  }
+  const fallback = 'http://localhost:8123';
+  try {
+    const probe = await fetch(`${fallback}/cors?`, {
+      signal: AbortSignal.timeout(1500)
+    });
+    return probe.status === 400 ? fallback : null;
+  } catch {
+    return null;
   }
 }
 
