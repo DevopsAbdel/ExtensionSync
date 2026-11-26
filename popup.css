@@ -1466,11 +1466,59 @@ body:not(.is-full-tab) .insights-preview {
   padding: var(--space-3);
 }
 
-body:not(.is-full-tab) .insights-stats {
+body:not(.is-full-tab) .insight-charts {
+  display: none;
+}
+
+/* --- Insights tabs: preview first, statistics behind a second tab --- */
+.insights-tabs {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-2) 0;
   border-bottom: 1px solid var(--border-default);
 }
 
-body:not(.is-full-tab) .insight-charts {
+.insights-tab {
+  flex: 1 1 0;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.insights-tab:hover {
+  color: var(--text-primary);
+}
+
+.insights-tab.is-active {
+  border-bottom-color: var(--neon-cyan);
+  background: var(--neon-cyan-dim);
+  color: var(--neon-cyan);
+}
+
+.insights-tab:focus-visible {
+  outline: 2px solid var(--neon-cyan);
+  outline-offset: 1px;
+}
+
+.insights-panel {
+  min-height: 0;
+}
+
+.insights-panel[hidden] {
+  display: none !important;
+}
+
+.insights-panel .sidebar-heading {
   display: none;
 }
 
@@ -1711,7 +1759,7 @@ body.is-full-tab .store-card-desc {
   text-align: center;
 }
 
-/* --- Right rail: always-visible stats + scrollable preview --- */
+/* --- Right rail: preview first, statistics behind the second tab --- */
 body.is-full-tab .store-insights {
   position: sticky;
   top: 0;
@@ -1725,18 +1773,16 @@ body.is-full-tab .store-insights {
   background: var(--bg-surface);
 }
 
-body.is-full-tab .insights-stats {
-  flex-shrink: 0;
-  padding: var(--space-4);
-  border-bottom: 1px solid var(--border-default);
-  background: linear-gradient(180deg, rgba(0, 229, 255, 0.04), transparent);
-}
-
+body.is-full-tab .insights-stats,
 body.is-full-tab .insights-preview {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-4);
+}
+
+body.is-full-tab .insights-stats {
+  background: linear-gradient(180deg, rgba(0, 229, 255, 0.04), transparent);
 }
 
 .stat-grid {
@@ -1943,7 +1989,7 @@ body.is-full-tab #export-grid .toggle {
   }
 }
 
-/* --- Compact fallback: keep stats visible, drop the preview rail --- */
+/* --- Compact fallback: keep both tabs available below the results --- */
 @media (max-width: 1180px) {
   body.is-full-tab .store-workspace {
     grid-template-columns: 280px minmax(0, 1fr);
@@ -1959,17 +2005,12 @@ body.is-full-tab #export-grid .toggle {
     position: static;
     grid-column: 2;
     height: auto;
-    flex-direction: row;
-    align-items: center;
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  body.is-full-tab .insights-stats {
-    flex: 1 1 auto;
-    border-bottom: none;
-  }
-
-  body.is-full-tab .insights-preview {
-    display: none;
+  body.is-full-tab .insights-panel {
+    overflow: visible;
   }
 
   body.is-full-tab .stat-grid {

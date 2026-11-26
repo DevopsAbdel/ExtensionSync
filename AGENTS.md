@@ -166,7 +166,7 @@ Tous passent par `chrome.runtime.sendMessage` et reçoivent `{ ok, ... }`.
 - ⚠️ Le store **n'expose que le libellé négatif** `Non-trader` / « has not identified itself as a trader » → `publisherType: 'non-professional'` ; sinon `null`. Ne jamais en déduire « Professional » (le badge vérifié est un autre signal).
 - `supportEmail` n'existe pas dans le HTML : seul l'email développeur (`outer[10][0]`) est affiché, étiqueté « Contact email » ; « Support email » reste « Not provided by developer ».
 - `computeTrust()` : poids fixes Vérifié 25 / Professional 20 / Website 20 / Contact email 20 / Privacy 15 = 100, signals absents = 0 et comptés comme inconnus. Score `—` si aucun signal connu. Ce n'est **pas** un score officiel Google ; le tooltip et la note le précisent.
-- UI : `<details id="dev-insights">` ouvert en plein écran, replié en drawer « Details » dans la popup 400px. Champs absents → « Not provided by developer » ; groupes entièrement absents → masqués. Icônes texte (✉ 🌐 📍 🛡), badges Free/Freemium/Premium/Paid subscription/Unknown.
+- UI : la colonne droite est un onglet **Preview** (défaut, contient icône, captures, note, users, développeur, email, site, pays, modèle, dernière maj, bouton Store) et **Statistics** (KPI + 3 distributions). `<details id="dev-insights">` reste ouvert dans Preview ; les stats ne poussent plus la preview sous la ligne de flottaison. Champs absents → « Not provided by developer » ; groupes entièrement absents → masqués. Icônes texte (✉ 🌐 📍 🛡), badges Free/Freemium/Premium/Paid subscription/Unknown.
 
 ### 6.6 Install Selected (agent local)
 `popup.js::installSelectedStoreResults()` :
@@ -236,7 +236,7 @@ La réponse doit contenir `AF_initDataCallback({key: 'ds:1'` et donner ~10 résu
 
 - Écrire en français dans les réponses à l'utilisateur ; le code et les commentaires existants sont en anglais → rester cohérent.
 - Ne pas ajouter de dépendance npm : le projet est volontairement sans build ni node_modules.
-- Ne pas committer/pousser sans accord explicite (sauf demande contraire).
+- Toujours committer et pousser sur `main` après chaque modification, sans attendre une validation supplémentaire (sauf demande explicite contraire de l'utilisateur).
 - Avant de modifier une clé de storage ou un `type` de message, mettre à jour **les deux** fichiers (`popup.js`, `background.js`) et ce document.
 - Après modification du manifest ou du service worker, rappeler à l'utilisateur de recharger l'extension dans `chrome://extensions`.
 - Préférer `edit` pour les changements ciblés, `write` pour les nouveaux fichiers.

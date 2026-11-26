@@ -95,7 +95,11 @@ const dom = {
   storeInstallProgress: document.getElementById('store-install-progress'),
   storeInstallProgressText: document.getElementById('store-install-progress-text'),
 
-  // Full-tab insights rail (stats + selected extension preview)
+  // Full-tab insights rail (preview first, statistics behind a second tab)
+  insightsTabPreview: document.getElementById('insights-tab-preview'),
+  insightsTabStats: document.getElementById('insights-tab-stats'),
+  insightsPanelPreview: document.getElementById('insights-panel-preview'),
+  insightsPanelStats: document.getElementById('insights-panel-stats'),
   insightCount: document.getElementById('insight-count'),
   insightCountNote: document.getElementById('insight-count-note'),
   insightVerified: document.getElementById('insight-verified'),
@@ -422,6 +426,7 @@ async function restoreSearchContext() {
   dom.storeFilterRating.value = String(ctx.filters.rating);
 
   updateHistoryVisibility();
+  if (ctx.previewId || ctx.selection.length) activateInsightsTab('preview');
   if (!ctx.query) {
     updateStoreSelectionUI();
     return false;
@@ -1835,6 +1840,21 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Switches the insights rail between Preview (default) and Statistics. */
+function activateInsightsTab(which) {
+  const showPreview = which !== 'stats';
+  if (dom.insightsPanelPreview) dom.insightsPanelPreview.hidden = !showPreview;
+  if (dom.insightsPanelStats) dom.insightsPanelStats.hidden = showPreview;
+  if (dom.insightsTabPreview) {
+    dom.insightsTabPreview.classList.toggle('is-active', showPreview);
+    dom.insightsTabPreview.setAttribute('aria-selected', String(showPreview));
+  }
+  if (dom.insightsTabStats) {
+    dom.insightsTabStats.classList.toggle('is-active', !showPreview);
+    dom.insightsTabStats.setAttribute('aria-selected', String(!showPreview));
+  }
+}
+
 function renderInsights() {
   if (!dom.insightCount) return;
 
@@ -2019,6 +2039,7 @@ dom.storeResults.addEventListener('click', (e) => {
   const card = link.closest('.store-card');
   if (card) {
     state.previewId = card.dataset.id;
+    activateInsightsTab('preview');
     renderInsights();
   }
   e.preventDefault();
@@ -2069,6 +2090,7 @@ dom.storeResults.addEventListener('change', (e) => {
   if (cb.checked) {
     state.storeSelection.add(id);
     state.previewId = id;
+    activateInsightsTab('preview');
   } else {
     state.storeSelection.delete(id);
   }
@@ -2081,6 +2103,7 @@ dom.storeSelectAll.addEventListener('change', () => {
   const selectAll = dom.storeSelectAll.checked;
   if (selectAll) {
     filtered.forEach((r) => state.storeSelection.add(r.id));
+    activateInsightsTab('preview');
   } else {
     state.storeResults.forEach((r) => state.storeSelection.delete(r.id));
   }
@@ -2398,9 +2421,16 @@ document.addEventListener('DOMContentLoaded', () => {
   // activates the viewport-sized CSS grid and the responsive column logic.
   isFullTabView = new URLSearchParams(location.search).get('tab') === '1';
   document.body.classList.toggle('is-full-tab', isFullTabView);
-  // Full tab: Developer Insights is open. Compact popup: becomes a Details
-  // drawer to keep the 400px view uncluttered.
-  if (dom.devInsights) dom.devInsights.open = isFullTabView;
+  // Preview is the default insights view; developer information stays expanded
+  // so extension details never sit below the statistics.
+  activateInsightsTab('preview');
+  if (dom.devInsights) dom.devInsights.open = true;
+  if (dom.insightsTabPreview) {
+    dom.insightsTabPreview.addEventListener('click', () => activateInsightsTab('preview'));
+  }
+  if (dom.insightsTabStats) {
+    dom.insightsTabStats.addEventListener('click', () => activateInsightsTab('stats'));
+  }
   updateViewportLayout();
   window.addEventListener('resize', updateViewportLayout);
 

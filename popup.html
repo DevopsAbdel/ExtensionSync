@@ -180,10 +180,62 @@
             </div>
           </div>
 
-          <!-- Statistics + selected extension preview -->
-          <aside class="store-insights" aria-label="Statistics and preview">
-            <div class="insights-stats">
-              <div class="sidebar-heading"><span>Overview</span></div>
+          <!-- Priority: selected extension preview → developer info → statistics -->
+          <aside class="store-insights" aria-label="Extension preview and statistics">
+            <div class="insights-tabs" role="tablist" aria-label="Insights views">
+              <button id="insights-tab-preview" class="insights-tab is-active" type="button" role="tab"
+                      aria-selected="true" aria-controls="insights-panel-preview">Preview</button>
+              <button id="insights-tab-stats" class="insights-tab" type="button" role="tab"
+                      aria-selected="false" aria-controls="insights-panel-stats">Statistics</button>
+            </div>
+
+            <section id="insights-panel-preview" class="insights-panel insights-preview"
+                     role="tabpanel" aria-labelledby="insights-tab-preview">
+              <p id="preview-empty" class="preview-empty">Hover or select a card to inspect it.</p>
+              <article id="preview-content" class="preview-card is-hidden">
+                <div id="preview-badges" class="badge-row"></div>
+                <div class="preview-hero">
+                  <div id="preview-icon" class="preview-icon"><span id="preview-initials">ES</span></div>
+                  <div class="preview-identity">
+                    <h3 id="preview-name"></h3>
+                    <span id="preview-author"></span>
+                    <span id="preview-verified" class="preview-verified"></span>
+                    <span id="preview-category" class="preview-category"></span>
+                  </div>
+                </div>
+                <div id="preview-meta" class="preview-meta ext-store"></div>
+                <div id="preview-details" class="preview-details">
+                  <span id="preview-updated" class="preview-updated"></span>
+                  <span id="preview-users" class="preview-users"></span>
+                </div>
+                <p id="preview-desc" class="preview-desc"></p>
+
+                <div id="preview-gallery" class="preview-gallery is-hidden" aria-label="Screenshots"></div>
+                <p id="preview-gallery-hint" class="preview-gallery-hint is-hidden">Loading screenshots…</p>
+
+                <!-- Developer information stays visible in the Preview tab. -->
+                <details id="dev-insights" class="dev-insights" open>
+                  <summary class="dev-insights-summary">
+                    <span class="dev-insights-title">Developer Insights</span>
+                    <span id="dev-trust-score" class="trust-score" title="Based on publicly listed trust signals">—</span>
+                  </summary>
+                  <div class="dev-insights-body">
+                    <div id="dev-trust-breakdown" class="trust-breakdown"></div>
+                    <div id="dev-identity" class="dev-group"></div>
+                    <div id="dev-contact" class="dev-group"></div>
+                    <div id="dev-business" class="dev-group"></div>
+                    <div id="dev-store" class="dev-group"></div>
+                  </div>
+                </details>
+
+                <div id="preview-permissions" class="preview-permissions is-hidden"></div>
+                <div id="preview-id" class="preview-id"></div>
+                <a id="preview-link" class="btn-outline preview-link" href="#" target="_blank" rel="noopener">Open in Web Store</a>
+              </article>
+            </section>
+
+            <section id="insights-panel-stats" class="insights-panel insights-stats"
+                     role="tabpanel" aria-labelledby="insights-tab-stats" hidden>
               <div class="stat-grid">
                 <div class="stat-card">
                   <span class="stat-label">Extensions</span>
@@ -227,51 +279,7 @@
                   <div id="chart-categories" class="chart-bars"></div>
                 </div>
               </div>
-            </div>
-            <div class="insights-preview">
-              <div class="sidebar-heading"><span>Preview</span></div>
-              <p id="preview-empty" class="preview-empty">Hover or select a card to inspect it.</p>
-              <article id="preview-content" class="preview-card is-hidden">
-                <div id="preview-badges" class="badge-row"></div>
-                <div class="preview-hero">
-                  <div id="preview-icon" class="preview-icon"><span id="preview-initials">ES</span></div>
-                  <div class="preview-identity">
-                    <h3 id="preview-name"></h3>
-                    <span id="preview-author"></span>
-                    <span id="preview-verified" class="preview-verified"></span>
-                    <span id="preview-category" class="preview-category"></span>
-                  </div>
-                </div>
-                <div id="preview-meta" class="preview-meta ext-store"></div>
-                <div id="preview-details" class="preview-details">
-                  <span id="preview-updated" class="preview-updated"></span>
-                  <span id="preview-users" class="preview-users"></span>
-                </div>
-                <p id="preview-desc" class="preview-desc"></p>
-
-                <!-- Developer / commercial information. Collapsed into a
-                     Details drawer in the compact popup, open in full tab. -->
-                <details id="dev-insights" class="dev-insights" open>
-                  <summary class="dev-insights-summary">
-                    <span class="dev-insights-title">Developer Insights</span>
-                    <span id="dev-trust-score" class="trust-score" title="Based on publicly listed trust signals">—</span>
-                  </summary>
-                  <div class="dev-insights-body">
-                    <div id="dev-trust-breakdown" class="trust-breakdown"></div>
-                    <div id="dev-identity" class="dev-group"></div>
-                    <div id="dev-contact" class="dev-group"></div>
-                    <div id="dev-business" class="dev-group"></div>
-                    <div id="dev-store" class="dev-group"></div>
-                  </div>
-                </details>
-
-                <div id="preview-permissions" class="preview-permissions is-hidden"></div>
-                <div id="preview-gallery" class="preview-gallery is-hidden" aria-label="Screenshots"></div>
-                <p id="preview-gallery-hint" class="preview-gallery-hint is-hidden">Loading screenshots…</p>
-                <div id="preview-id" class="preview-id"></div>
-                <a id="preview-link" class="btn-outline preview-link" href="#" target="_blank" rel="noopener">Open in Web Store</a>
-              </article>
-            </div>
+            </section>
           </aside>
 
         </div>
