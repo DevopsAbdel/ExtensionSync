@@ -65,6 +65,12 @@ const dom = {
   storeHistoryClear: document.getElementById('store-history-clear'),
   storeSearchStatus: document.getElementById('store-search-status'),
   storeSearchLoading: document.getElementById('store-search-loading'),
+  storeSidebar: document.getElementById('store-filter-sidebar'),
+  toggleFiltersBtn: document.getElementById('toggle-filters-btn'),
+  toggleInsightsBtn: document.getElementById('toggle-insights-btn'),
+  closeFiltersBtn: document.getElementById('close-filters-btn'),
+  closeInsightsBtn: document.getElementById('close-insights-btn'),
+  drawerBackdrop: document.getElementById('drawer-backdrop'),
   storeFilterBar: document.getElementById('store-filter-bar'),
   storeSort: document.getElementById('store-sort'),
   storeVerified: document.getElementById('store-verified'),
@@ -120,6 +126,7 @@ const dom = {
   previewVerified: document.getElementById('preview-verified'),
   previewMeta: document.getElementById('preview-meta'),
   previewDetails: document.getElementById('preview-details'),
+  previewVersion: document.getElementById('preview-version'),
   devInsights: document.getElementById('dev-insights'),
   devTrustScore: document.getElementById('dev-trust-score'),
   devTrustBreakdown: document.getElementById('dev-trust-breakdown'),
@@ -491,6 +498,7 @@ function dateStamp(d = new Date()) {
  * TAB NAVIGATION
  * ------------------------------------------------------------------------ */
 function activateTab(tabName) {
+  closeDrawers();
   // Update button active state.
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     const isActive = btn.dataset.tab === tabName;
@@ -1855,6 +1863,29 @@ function activateInsightsTab(which) {
   }
 }
 
+/** Opens one responsive drawer and keeps the other one closed. */
+function openDrawer(name) {
+  document.body.classList.remove('filters-drawer-open', 'insights-drawer-open');
+  document.body.classList.add(`${name}-drawer-open`, 'drawer-open');
+  if (dom.drawerBackdrop) dom.drawerBackdrop.classList.remove('is-hidden');
+  if (dom.toggleFiltersBtn) dom.toggleFiltersBtn.setAttribute('aria-expanded', String(name === 'filters'));
+  if (dom.toggleInsightsBtn) dom.toggleInsightsBtn.setAttribute('aria-expanded', String(name === 'insights'));
+}
+
+/** Closes every responsive drawer. */
+function closeDrawers() {
+  document.body.classList.remove('filters-drawer-open', 'insights-drawer-open', 'drawer-open');
+  if (dom.drawerBackdrop) dom.drawerBackdrop.classList.add('is-hidden');
+  if (dom.toggleFiltersBtn) dom.toggleFiltersBtn.setAttribute('aria-expanded', 'false');
+  if (dom.toggleInsightsBtn) dom.toggleInsightsBtn.setAttribute('aria-expanded', 'false');
+}
+
+/** Toggles a drawer by name (`filters` or `insights`). */
+function toggleDrawer(name) {
+  if (document.body.classList.contains(`${name}-drawer-open`)) closeDrawers();
+  else openDrawer(name);
+}
+
 function renderInsights() {
   if (!dom.insightCount) return;
 
@@ -1886,13 +1917,16 @@ function renderInsights() {
 
   dom.previewEmpty.classList.add('is-hidden');
   dom.previewContent.classList.remove('is-hidden');
+  const info = mergedDevInfo(item);
+  const developer = info.author || info.developerName || info.companyName;
   dom.previewBadges.innerHTML = renderBadges(item);
   dom.previewName.textContent = item.name || 'Unknown extension';
-  dom.previewAuthor.textContent = item.author ? `by ${item.author}` : 'Unknown publisher';
+  dom.previewAuthor.textContent = developer ? `by ${developer}` : 'Unknown publisher';
   dom.previewVerified.textContent = item.verified ? '✓ Verified publisher' : 'Unverified publisher';
   dom.previewCategory.textContent = item.category || 'Uncategorized';
   dom.previewMeta.innerHTML = renderStoreMetaLine(item);
-  const updated = formatUpdated(item.updatedMs ?? state.storeUpdatedMs[item.id]);
+  if (dom.previewVersion) dom.previewVersion.textContent = info.version ? `v${info.version}` : '';
+  const updated = formatUpdated(info.updatedMs ?? state.storeUpdatedMs[item.id]);
   dom.previewUpdated.textContent = updated ? `Updated ${updated}` : 'Updated —';
   dom.previewUsers.textContent = typeof item.users === 'number'
     ? `${formatUsers(item.users)} users` : 'Users —';
@@ -2395,20 +2429,21 @@ function updateViewportLayout() {
 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const compact = vw <= 1180;
+  const small = vw < 900;
   const wide = vw >= 2200;
 
-  const filtersWidth = compact ? 280 : 320;
-  const insightsWidth = compact ? 0 : (wide ? 380 : 340);
-  const panelPadding = 48;            // 24px on each side
-  const gaps = compact ? 24 : 48;     // between the three rails
-
-  const usable = Math.max(260, vw - panelPadding - filtersWidth - insightsWidth - gaps);
-  const minCard = wide ? 300 : (vw >= 1600 ? 280 : 260);
-  const columns = Math.max(1, Math.min(8, Math.floor(usable / minCard)));
+  // Match the CSS rails: narrow inline rails on desktop, drawers below the
+  // thresholds. Reserving less side space gives the cards the largest area.
+  const filtersWidth = small ? 0 : (vw >= 1600 ? 232 : 216);
+  const insightsWidth = vw < 1200 ? 0 : (wide ? 280 : (vw >= 1600 ? 272 : 260));
+  const panelPadding = 48;                       // panel padding
+  const gaps = vw < 1200 ? 16 : 24;              // between visible rails
+  const usable = Math.max(240, vw - panelPadding - filtersWidth - insightsWidth - gaps);
+  const minCard = wide ? 240 : (vw >= 1600 ? 230 : (vw >= 1200 ? 210 : 190));
+  const columns = small ? 1 : Math.max(1, Math.min(10, Math.floor(usable / minCard)));
 
   document.documentElement.style.setProperty('--store-cols', String(columns));
-  document.documentElement.style.setProperty('--store-icon-size', vh >= 900 ? '112px' : '96px');
+  document.documentElement.style.setProperty('--store-icon-size', vh >= 900 ? '104px' : '88px');
   document.documentElement.style.setProperty('--viewport-cols', String(columns));
 }
 
@@ -2431,6 +2466,24 @@ document.addEventListener('DOMContentLoaded', () => {
   if (dom.insightsTabStats) {
     dom.insightsTabStats.addEventListener('click', () => activateInsightsTab('stats'));
   }
+
+  // Responsive drawer controls (visible at medium/small widths).
+  if (dom.toggleFiltersBtn) {
+    dom.toggleFiltersBtn.addEventListener('click', () => toggleDrawer('filters'));
+  }
+  if (dom.toggleInsightsBtn) {
+    dom.toggleInsightsBtn.addEventListener('click', () => {
+      activateInsightsTab('preview');
+      toggleDrawer('insights');
+    });
+  }
+  if (dom.closeFiltersBtn) dom.closeFiltersBtn.addEventListener('click', closeDrawers);
+  if (dom.closeInsightsBtn) dom.closeInsightsBtn.addEventListener('click', closeDrawers);
+  if (dom.drawerBackdrop) dom.drawerBackdrop.addEventListener('click', closeDrawers);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeDrawers();
+  });
+
   updateViewportLayout();
   window.addEventListener('resize', updateViewportLayout);
 

@@ -148,6 +148,13 @@ Tous passent par `chrome.runtime.sendMessage` et reçoivent `{ ok, ... }`.
 - `openCompareModal()` / `renderCompareTable()` construisent le tableau à partir de `state.storeSelection` (≥2). `exportSelectedStoreResults()` télécharge un JSON via ancre + blob URL.
 - Galerie : vignettes `=s275-w275-h175`, clic → lightbox avec l’URL CDN brute (pleine taille). Toujours garder `error` distinct de « zéro résultat ».
 
+### 6.4quater Workspace responsive (résultats prioritaires)
+- Rails étroits : filtres **216–232 px**, Preview/Statistics **260–280 px** ; le reste va à la grille de cartes. `updateViewportLayout()` aligne `--store-cols` sur ces largeurs (drawers = 0 px réservé).
+- >1600 px : `Filters | Results | Preview/Statistics` en 3 colonnes. 1200–1600 px : mêmes 3 colonnes, rails réduits (216/260).
+- 900–1199 px : filtres inline, Preview/Statistics en drawer coulissant (bouton `toggle-insights-btn`, classe `body.insights-drawer-open`). <900 px **et popup 400 px** : les deux rails deviennent des drawers (`toggle-filters-btn`, `toggle-insights-btn`, `drawer-backdrop`, classes `body.filters-drawer-open` / `body.insights-drawer-open`) ; grille en 1 colonne.
+- Preview reste l’onglet par défaut à la sélection ; placeholder « Select an extension to preview » si aucune extension choisie. Les filtres sont regroupés (`Sort & quality`, `Audience`) avec espacement réduit.
+- Ne pas réintroduire de grands rails (320/340 px) ni de padding généreux dans `#store-results` : c'est la cause du gaspillage horizontal.
+
 ### 6.4ter Persistance du contexte (popup ⇄ Open in Tab)
 - Les deux clés `extensionsync_search_history` / `extensionsync_search_context` sont des objets versionnés (`version: 1`) lus/écrits **directement par `popup.js`** dans `chrome.storage.local` : aucun nouveau message n'a été ajouté au service worker. Leurs noms sont néanmoins répertoriés dans `STORAGE_KEYS` (`background.js`) pour respecter la règle d'or.
 - `collectSearchContext()` snapshot la query, les 5 filtres (sort/verified/users/category/rating), la sélection et `previewId`. Sauvegarde **debounced 250 ms** sur chaque changement de filtre/sélection, et **synchrone (`await saveSearchContext()`)** avant `OPEN_IN_TAB` (la popup se ferme dès que l'onglet s'ouvre).

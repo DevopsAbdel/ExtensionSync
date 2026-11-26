@@ -62,6 +62,10 @@
             >
           </div>
           <button id="store-search-btn" class="btn-neon" type="button">Search</button>
+          <button id="toggle-filters-btn" class="btn-outline btn-sm drawer-toggle drawer-toggle--filters" type="button"
+                  aria-controls="store-filter-sidebar" aria-expanded="false">Filters</button>
+          <button id="toggle-insights-btn" class="btn-outline btn-sm drawer-toggle drawer-toggle--insights" type="button"
+                  aria-controls="store-insights" aria-expanded="false">Details</button>
         </div>
 
         <!-- Recent searches (shown when the field is empty or focused) -->
@@ -85,53 +89,60 @@
           <aside id="store-filter-sidebar" class="store-sidebar" aria-label="Search filters">
             <div class="sidebar-heading">
               <span>Filters</span>
+              <button id="close-filters-btn" class="drawer-close" type="button" aria-label="Close filters">✕</button>
             </div>
             <div id="store-filter-bar" class="store-filter-panel is-hidden">
 
-              <div class="store-filter-row store-sort-row">
-                <label class="store-filter store-sort">
-                  <span>Sort</span>
-                  <select id="store-sort" class="neon-select" aria-label="Sort results">
-                    <option value="">Default</option>
-                    <option value="updated">Last updated</option>
-                    <option value="rating">Rating</option>
-                    <option value="users">User count</option>
-                  </select>
-                </label>
-                <label class="store-filter store-verified" title="Only show extensions whose publisher identity is verified by Google">
-                  <span>Verified publisher</span>
-                  <span class="store-check-toggle">
-                    <input type="checkbox" id="store-verified" aria-label="Verified publisher only">
-                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                  </span>
-                </label>
+              <div class="filter-group">
+                <span class="filter-group-title">Sort &amp; quality</span>
+                <div class="store-filter-row store-sort-row">
+                  <label class="store-filter store-sort">
+                    <span>Sort</span>
+                    <select id="store-sort" class="neon-select" aria-label="Sort results">
+                      <option value="">Default</option>
+                      <option value="updated">Last updated</option>
+                      <option value="rating">Rating</option>
+                      <option value="users">User count</option>
+                    </select>
+                  </label>
+                  <label class="store-filter store-verified" title="Only show extensions whose publisher identity is verified by Google">
+                    <span>Verified publisher</span>
+                    <span class="store-check-toggle">
+                      <input type="checkbox" id="store-verified" aria-label="Verified publisher only">
+                      <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    </span>
+                  </label>
+                </div>
               </div>
 
-              <div class="store-filter-row">
-                <label class="store-filter">
-                  <span>Users</span>
-                  <select id="store-filter-users" class="neon-select" aria-label="Filter by minimum users">
-                    <option value="0">All</option>
-                    <option value="10000">10K+</option>
-                    <option value="100000">100K+</option>
-                    <option value="1000000">1M+</option>
-                  </select>
-                </label>
-                <label class="store-filter">
-                  <span>Category</span>
-                  <select id="store-filter-category" class="neon-select" aria-label="Filter by category">
-                    <option value="">All</option>
-                  </select>
-                </label>
-                <label class="store-filter">
-                  <span>Min. rating</span>
-                  <select id="store-filter-rating" class="neon-select" aria-label="Filter by minimum rating">
-                    <option value="0">All</option>
-                    <option value="3">3★ and up</option>
-                    <option value="4">4★ and up</option>
-                    <option value="4.5">4.5★ and up</option>
-                  </select>
-                </label>
+              <div class="filter-group">
+                <span class="filter-group-title">Audience</span>
+                <div class="store-filter-row">
+                  <label class="store-filter">
+                    <span>Users</span>
+                    <select id="store-filter-users" class="neon-select" aria-label="Filter by minimum users">
+                      <option value="0">All</option>
+                      <option value="10000">10K+</option>
+                      <option value="100000">100K+</option>
+                      <option value="1000000">1M+</option>
+                    </select>
+                  </label>
+                  <label class="store-filter">
+                    <span>Category</span>
+                    <select id="store-filter-category" class="neon-select" aria-label="Filter by category">
+                      <option value="">All</option>
+                    </select>
+                  </label>
+                  <label class="store-filter">
+                    <span>Min. rating</span>
+                    <select id="store-filter-rating" class="neon-select" aria-label="Filter by minimum rating">
+                      <option value="0">All</option>
+                      <option value="3">3★ and up</option>
+                      <option value="4">4★ and up</option>
+                      <option value="4.5">4.5★ and up</option>
+                    </select>
+                  </label>
+                </div>
               </div>
 
             </div>
@@ -181,17 +192,18 @@
           </div>
 
           <!-- Priority: selected extension preview → developer info → statistics -->
-          <aside class="store-insights" aria-label="Extension preview and statistics">
+          <aside id="store-insights" class="store-insights" aria-label="Extension preview and statistics">
             <div class="insights-tabs" role="tablist" aria-label="Insights views">
               <button id="insights-tab-preview" class="insights-tab is-active" type="button" role="tab"
                       aria-selected="true" aria-controls="insights-panel-preview">Preview</button>
               <button id="insights-tab-stats" class="insights-tab" type="button" role="tab"
                       aria-selected="false" aria-controls="insights-panel-stats">Statistics</button>
+              <button id="close-insights-btn" class="drawer-close" type="button" aria-label="Close details">✕</button>
             </div>
 
             <section id="insights-panel-preview" class="insights-panel insights-preview"
                      role="tabpanel" aria-labelledby="insights-tab-preview">
-              <p id="preview-empty" class="preview-empty">Hover or select a card to inspect it.</p>
+              <p id="preview-empty" class="preview-empty">Select an extension to preview</p>
               <article id="preview-content" class="preview-card is-hidden">
                 <div id="preview-badges" class="badge-row"></div>
                 <div class="preview-hero">
@@ -205,6 +217,7 @@
                 </div>
                 <div id="preview-meta" class="preview-meta ext-store"></div>
                 <div id="preview-details" class="preview-details">
+                  <span id="preview-version" class="preview-version"></span>
                   <span id="preview-updated" class="preview-updated"></span>
                   <span id="preview-users" class="preview-users"></span>
                 </div>
@@ -283,6 +296,9 @@
           </aside>
 
         </div>
+
+        <!-- Backdrop shared by the responsive filter/details drawers. -->
+        <div id="drawer-backdrop" class="drawer-backdrop is-hidden" aria-hidden="true"></div>
       </div>
     </section>
 
