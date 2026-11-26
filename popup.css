@@ -663,7 +663,9 @@ code {
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-3);
+  height: 360px;
   padding: var(--space-3);
+  overflow: hidden;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -684,6 +686,7 @@ code {
 }
 
 .store-card-header {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -720,6 +723,7 @@ code {
 }
 
 .store-card-badges {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: nowrap;
   justify-content: center;
@@ -737,6 +741,7 @@ code {
 }
 
 .store-card-metrics {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -757,6 +762,7 @@ code {
 }
 
 .store-card-desc {
+  flex: 0 0 auto;
   margin: 0;
   min-height: 2.7em;
   font-size: 11px;
@@ -770,6 +776,7 @@ code {
 }
 
 .store-card-actions {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
@@ -1809,9 +1816,9 @@ body.is-full-tab .store-card .sel-check {
 }
 
 body.is-full-tab .store-card-icon {
-  width: var(--store-icon-size, 88px);
-  height: var(--store-icon-size, 88px);
-  flex: 0 0 auto;
+  width: 88px;
+  height: 88px;
+  flex: 0 0 88px;
   border-radius: 20px;
 }
 
@@ -2314,17 +2321,10 @@ body.drawer-open {
   color: var(--success);
 }
 
-.ux-badge--featured,
-.ux-badge--model {
+.ux-badge--featured {
   border-color: var(--border-violet);
   background: var(--neon-violet-dim);
   color: var(--neon-violet);
-}
-
-.ux-badge--unknown {
-  border-color: var(--border-elevated);
-  background: var(--bg-inset);
-  color: var(--text-faint);
 }
 
 /* --- Richer result cards --- */

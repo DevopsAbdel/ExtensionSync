@@ -760,16 +760,6 @@ function formatUpdated(ms) {
   return `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
 }
 
-/** Formats an epoch timestamp as a compact "Nov 2026" card metric. */
-function formatUpdatedMonth(ms) {
-  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
-  const date = new Date(ms);
-  if (Number.isNaN(date.getTime())) return null;
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${months[date.getMonth()]} ${date.getFullYear()}`;
-}
-
 /**
  * Derives visual badges from Web Store data. Verified comes from the store
  * badge; Popular/New/Featured are transparent heuristics based on the same
@@ -804,9 +794,8 @@ function renderBadges(item) {
 }
 
 /**
- * Card badges are a fixed, single row of the three most comparable signals.
- * Business model is only shown when the store actually publishes it — never
- * guessed from marketing copy.
+ * Card badges stay limited to store status. Pricing, developer and other
+ * detailed signals belong to the Preview panel only.
  */
 function getCardBadges(item) {
   const badges = [];
@@ -818,20 +807,6 @@ function getCardBadges(item) {
   if (typeof updatedMs === 'number' && Date.now() - updatedMs < 90 * 24 * 3600 * 1000) {
     badges.push({ kind: 'new', label: 'Recent', title: 'Updated in the last 90 days' });
   }
-
-  const detail = state.storeDetails[item.id] || {};
-  const model = detail.businessModel ?? item.businessModel ?? null;
-  const modelLabels = {
-    free: 'Free', freemium: 'Freemium', premium: 'Premium', subscription: 'Paid subscription'
-  };
-  const modelLabel = modelLabels[model];
-  badges.push({
-    kind: modelLabel ? 'model' : 'unknown',
-    label: modelLabel || 'Unknown',
-    title: modelLabel
-      ? 'Business model published by the developer'
-      : 'Business model not published by the Chrome Web Store'
-  });
   return badges;
 }
 
@@ -842,7 +817,7 @@ function renderCardBadges(item) {
   ).join('');
 }
 
-/** Renders the compact horizontal metrics row used for fast scanning. */
+/** Renders only rating and users — the two fastest comparison metrics. */
 function renderCardMetrics(item) {
   const rating = typeof item.rating === 'number'
     ? `⭐ ${item.rating.toFixed(1)}${typeof item.numRatings === 'number' ? ` (${formatUsers(item.numRatings)})` : ''}`
@@ -850,13 +825,10 @@ function renderCardMetrics(item) {
   const users = typeof item.users === 'number'
     ? `👥 ${formatUsers(item.users)} Users`
     : '👥 —';
-  const updated = formatUpdatedMonth(item.updatedMs ?? state.storeUpdatedMs[item.id]) || '—';
   return [
     `<span>${escapeHtml(rating)}</span>`,
     '<span class="metric-sep" aria-hidden="true">•</span>',
-    `<span>${escapeHtml(users)}</span>`,
-    '<span class="metric-sep" aria-hidden="true">•</span>',
-    `<span>📅 ${escapeHtml(updated)}</span>`
+    `<span>${escapeHtml(users)}</span>`
   ].join('');
 }
 
