@@ -136,6 +136,7 @@
                 <span class="sel-check-box"></span>
               </label>
               <span id="store-selection-count" class="selection-count">0 selected</span>
+              <button id="compare-store-btn" class="btn-outline btn-sm" type="button" disabled>Compare</button>
               <button id="install-store-btn" class="btn-neon btn-sm" type="button">Install Selected</button>
             </div>
             <p id="store-install-hint" class="store-status is-hidden">
@@ -150,6 +151,23 @@
             </div>
 
             <div id="store-results" class="store-results" aria-live="polite"></div>
+
+            <!-- Floating bulk-action dock (visible as soon as cards are selected) -->
+            <div id="store-action-dock" class="store-action-dock is-hidden" role="toolbar" aria-label="Selected extensions actions">
+              <span id="dock-count" class="dock-count">0 selected</span>
+              <button id="dock-install-btn" class="dock-btn is-primary" type="button" title="Install selected extensions">
+                <span aria-hidden="true">⬇</span> Install
+              </button>
+              <button id="dock-export-btn" class="dock-btn" type="button" title="Export selected extensions to JSON">
+                <span aria-hidden="true">⇩</span> Export
+              </button>
+              <button id="dock-compare-btn" class="dock-btn" type="button" title="Compare selected extensions" disabled>
+                <span aria-hidden="true">⇄</span> Compare
+              </button>
+              <button id="dock-clear-btn" class="dock-btn" type="button" title="Clear selection">
+                <span aria-hidden="true">✕</span> Clear
+              </button>
+            </div>
           </div>
 
           <!-- Statistics + selected extension preview -->
@@ -177,22 +195,52 @@
                   <strong id="insight-selected">0</strong>
                   <span class="stat-note">ready to install</span>
                 </div>
+                <div class="stat-card stat-card-wide">
+                  <span class="stat-label">Total users</span>
+                  <strong id="insight-users">0</strong>
+                  <span class="stat-note">cumulative reach</span>
+                </div>
+              </div>
+
+              <div class="insight-charts" aria-label="Result distribution">
+                <div class="chart-block">
+                  <span class="chart-title">Ratings</span>
+                  <div id="chart-ratings" class="chart-bars"></div>
+                </div>
+                <div class="chart-block">
+                  <span class="chart-title">Publishers</span>
+                  <div id="chart-verified" class="chart-split"></div>
+                  <div id="chart-verified-labels" class="chart-labels"></div>
+                </div>
+                <div class="chart-block">
+                  <span class="chart-title">Categories</span>
+                  <div id="chart-categories" class="chart-bars"></div>
+                </div>
               </div>
             </div>
             <div class="insights-preview">
               <div class="sidebar-heading"><span>Preview</span></div>
               <p id="preview-empty" class="preview-empty">Hover or select a card to inspect it.</p>
               <article id="preview-content" class="preview-card is-hidden">
+                <div id="preview-badges" class="badge-row"></div>
                 <div class="preview-hero">
                   <div id="preview-icon" class="preview-icon"><span id="preview-initials">ES</span></div>
                   <div class="preview-identity">
                     <h3 id="preview-name"></h3>
                     <span id="preview-author"></span>
+                    <span id="preview-verified" class="preview-verified"></span>
                     <span id="preview-category" class="preview-category"></span>
                   </div>
                 </div>
                 <div id="preview-meta" class="preview-meta ext-store"></div>
+                <div id="preview-details" class="preview-details">
+                  <span id="preview-updated" class="preview-updated"></span>
+                  <span id="preview-users" class="preview-users"></span>
+                </div>
                 <p id="preview-desc" class="preview-desc"></p>
+                <div id="preview-permissions" class="preview-permissions is-hidden"></div>
+                <div id="preview-gallery" class="preview-gallery is-hidden" aria-label="Screenshots"></div>
+                <p id="preview-gallery-hint" class="preview-gallery-hint is-hidden">Loading screenshots…</p>
                 <div id="preview-id" class="preview-id"></div>
                 <a id="preview-link" class="btn-outline preview-link" href="#" target="_blank" rel="noopener">Open in Web Store</a>
               </article>
@@ -364,6 +412,31 @@
     </section>
 
   </main>
+
+  <!-- ============ COMPARISON MODAL ============ -->
+  <div id="compare-overlay" class="modal-overlay is-hidden" role="dialog" aria-modal="true" aria-label="Compare extensions">
+    <div class="modal-card compare-modal">
+      <div class="modal-header">
+        <div>
+          <h2 class="panel-title">Compare extensions</h2>
+          <p class="panel-subtitle" id="compare-subtitle">Side-by-side details for your selection.</p>
+        </div>
+        <button id="compare-close-btn" class="btn-ghost" type="button" aria-label="Close comparison">✕</button>
+      </div>
+      <div class="compare-scroll">
+        <table class="compare-table">
+          <thead id="compare-table-head"><tr><th>Detail</th></tr></thead>
+          <tbody id="compare-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ SCREENSHOT LIGHTBOX ============ -->
+  <div id="lightbox-overlay" class="modal-overlay is-hidden" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕</button>
+    <img id="lightbox-img" class="lightbox-img" alt="Extension screenshot">
+  </div>
 
   <!-- ============ GLOBAL TOAST ============ -->
   <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>

@@ -445,6 +445,63 @@ function findJsonArrayEnd(text, startIdx) {
 }
 
 /**
+ * Parses the stringified manifest carried in item[18] of both search and detail
+ * payloads. Never throws: store data is best-effort by design.
+ */
+function parseManifestFields(raw) {
+  const out = {
+    author: null,
+    permissions: [],
+    optionalPermissions: [],
+    hostPermissions: []
+  };
+  if (typeof raw !== 'string') return out;
+  try {
+    const manifest = JSON.parse(raw);
+    if (!manifest || typeof manifest !== 'object') return out;
+    if (typeof manifest.author === 'string') out.author = manifest.author.trim();
+    for (const [key, target] of [
+      ['permissions', 'permissions'],
+      ['optional_permissions', 'optionalPermissions'],
+      ['host_permissions', 'hostPermissions']
+    ]) {
+      if (Array.isArray(manifest[key])) {
+        out[target] = manifest[key].filter((p) => typeof p === 'string');
+      }
+    }
+  } catch {
+    const m = raw.match(/"author"\s*:\s*"([^"]+)"/);
+    if (m) out.author = m[1].replace(/\\u0026/g, '&').trim();
+  }
+  return out;
+}
+
+/**
+ * Collects unique screenshot URLs from search item fields or a detail gallery
+ * array. Full-size images are the raw Google CDN URLs; thumbnails are derived
+ * by appending `=s275-w275-h175` in the popup.
+ */
+function collectScreenshotUrls(...candidates) {
+  const out = [];
+  const seen = new Set();
+  const add = (url) => {
+    if (typeof url !== 'string' || !/^https?:\/\//.test(url) || seen.has(url)) return;
+    seen.add(url);
+    out.push(url);
+  };
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string') add(candidate);
+    else if (Array.isArray(candidate)) {
+      for (const row of candidate) {
+        if (Array.isArray(row)) add(row[1]);
+        else add(row);
+      }
+    }
+  }
+  return out.slice(0, 8);
+}
+
+/**
  * Parses the publisher/rating/user metadata out of a Chrome Web Store detail
  * page HTML string. Returns null when it cannot be extracted reliably.
  */
@@ -475,25 +532,63 @@ function parseStoreMeta(html, id) {
     const rating = typeof item[3] === 'number' ? item[3] : null;
     const numRatings = typeof item[4] === 'number' ? item[4] : null;
     const users = typeof item[14] === 'number' ? item[14] : null;
+    const manifest = parseManifestFields(item[18]);
 
-    // Publisher: prefer the rendered "Offered by" label, fall back to the
-    // author inside the stringified manifest at item[18].
+    // Publisher: rendered "Offered by" → structured publisher row (outer[10])
+    // → the author inside the stringified manifest (item[18]).
     let author = null;
     const offered = html.match(/Offered by<\/div><div>([^<]+)<\/div>/);
     if (offered) author = offered[1].trim();
-    if (!author && typeof item[18] === 'string') {
-      const m = item[18].match(/"author"\s*:\s*"([^"]+)"/);
-      if (m) author = m[1].replace(/\\u0026/g, '&').trim();
+    if (!author && Array.isArray(outer[10])) {
+      const pub = outer[10];
+      const name = pub[7] || pub[6] || pub[0];
+      if (typeof name === 'string') author = name.trim();
+    }
+    if (!author) author = manifest.author;
+
+    // "Updated" date: structured epoch seconds in outer[14][0], falling back
+    // to the rendered DOM text (both live only on detail pages).
+    let updatedMs = null;
+    if (Array.isArray(outer[14]) && typeof outer[14][0] === 'number') {
+      updatedMs = outer[14][0] * 1000;
+    } else {
+      const upd = html.match(/Updated<\/div><div>([A-Z][a-z]+ \d{1,2}, \d{4})<\/div>/);
+      if (upd) {
+        const ts = Date.parse(upd[1]);
+        if (!Number.isNaN(ts)) updatedMs = ts;
+      }
     }
 
-    // "Updated" date from the rendered detail DOM, e.g.
-    //   Updated</div><div>August 18, 2026</div>
-    let updatedMs = null;
-    const upd = html.match(/Updated<\/div><div>([A-Z][a-z]+ \d{1,2}, \d{4})<\/div>/);
-    if (upd) {
-      const ts = Date.parse(upd[1]);
-      if (!Number.isNaN(ts)) updatedMs = ts;
+    // Category: the detail DOM has a human label, search results only a slug.
+    let categorySlug = null;
+    let category = null;
+    const catRaw = item[11];
+    if (Array.isArray(catRaw) && typeof catRaw[0] === 'string') categorySlug = catRaw[0];
+    else if (typeof catRaw === 'string') {
+      try {
+        const parsed = JSON.parse(catRaw);
+        if (Array.isArray(parsed) && typeof parsed[0] === 'string') categorySlug = parsed[0];
+      } catch { /* ignore */ }
     }
+    const catLink = html.match(/href="\.\/category\/extensions\/([^"]+)"[^>]*>([^<]+)<\/a>/);
+    if (catLink) {
+      categorySlug = catLink[1];
+      category = catLink[2].replace(/&amp;/g, '&').trim();
+    } else if (categorySlug) {
+      category = categoryLabel(categorySlug);
+    }
+
+    // Gallery in outer[5]; fall back to the rendered data-media-url attributes.
+    let screenshots = collectScreenshotUrls(outer[5]);
+    if (!screenshots.length) {
+      const urls = [];
+      const mediaRe = /data-media-url="(https:\/\/lh3\.googleusercontent\.com\/[^"]+)"/g;
+      let m;
+      while ((m = mediaRe.exec(html)) !== null) urls.push(m[1]);
+      screenshots = collectScreenshotUrls(urls);
+    }
+
+    const verified = /aria-label="Created by the owner of the listed website[^"]*"/.test(html);
 
     return {
       id,
@@ -501,7 +596,14 @@ function parseStoreMeta(html, id) {
       rating,          // average rating (0-5)
       numRatings,      // number of user ratings
       users,           // approx active user count
-      updatedMs        // last-updated epoch ms (from the page), or null
+      updatedMs,       // last-updated epoch ms (detail pages only)
+      category,        // human label, e.g. "Workflow & Planning"
+      categorySlug,    // raw CWS slug
+      verified,        // established-publisher badge
+      screenshots,     // full-size Chrome Web Store screenshot URLs
+      permissions: manifest.permissions,
+      optionalPermissions: manifest.optionalPermissions,
+      hostPermissions: manifest.hostPermissions
     };
   } catch {
     return null;
@@ -610,6 +712,7 @@ function base64DecodeToUtf8(b64) {
 function parseVerifiedIds(html) {
   const verified = new Set();
   const cardRe = /([A-Za-z0-9+/=]{30,})={0,2}; track:click,keyboard_enter; index:\d+/g;
+  const cards = [];
   let m;
   while ((m = cardRe.exec(html)) !== null) {
     let id = null;
@@ -617,10 +720,16 @@ function parseVerifiedIds(html) {
       const arr = JSON.parse(base64DecodeToUtf8(m[1]));
       if (Array.isArray(arr) && Array.isArray(arr[0])) id = arr[0][0];
     } catch { /* skip malformed card */ }
-    if (!id) continue;
-    const chunk = html.slice(m.index, m.index + 5000);
-    if (chunk.indexOf('Published by verified publisher') !== -1) {
-      verified.add(id);
+    if (id) cards.push({ id, start: m.index });
+  }
+
+  // A fixed forward window bleeds into the next card and yields false
+  // positives. The badge always belongs to the card whose jslog token
+  // immediately precedes it, so stop at the next token instead.
+  for (let i = 0; i < cards.length; i++) {
+    const end = i + 1 < cards.length ? cards[i + 1].start : cards[i].start + 5000;
+    if (html.slice(cards[i].start, end).includes('Published by verified publisher')) {
+      verified.add(cards[i].id);
     }
   }
   return verified;
@@ -655,11 +764,8 @@ function parseStoreSearch(html) {
       if (isItemLike) {
         if (!seen.has(node[0])) {
           seen.add(node[0]);
-          let author = null;
-          if (typeof node[18] === 'string') {
-            const m = node[18].match(/"author"\s*:\s*"([^"]+)"/);
-            if (m) author = m[1].replace(/\\u0026/g, '&').trim();
-          }
+          const manifest = parseManifestFields(node[18]);
+          const author = manifest.author;
           let category = null;
           let categorySlug = null;
           const catRaw = node[11];
@@ -683,7 +789,13 @@ function parseStoreSearch(html) {
             author,
             category,          // human label, e.g. "Privacy"
             categorySlug,      // raw CWS slug, e.g. "make_chrome_yours/privacy"
-            verified: verifiedIds.has(node[0])
+            verified: verifiedIds.has(node[0]),
+            // node[5] is rendered as a thumbnail; node[16] is JSON-only. Both
+            // are full-size base URLs on the Google CDN.
+            screenshots: collectScreenshotUrls(node[5], node[16]),
+            permissions: manifest.permissions,
+            optionalPermissions: manifest.optionalPermissions,
+            hostPermissions: manifest.hostPermissions
           });
         }
         return;

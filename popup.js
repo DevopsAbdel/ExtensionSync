@@ -65,6 +65,21 @@ const dom = {
   storeSelectionBar: document.getElementById('store-selection-bar'),
   storeSelectionCount: document.getElementById('store-selection-count'),
   installStoreBtn: document.getElementById('install-store-btn'),
+  compareStoreBtn: document.getElementById('compare-store-btn'),
+  actionDock: document.getElementById('store-action-dock'),
+  dockCount: document.getElementById('dock-count'),
+  dockInstallBtn: document.getElementById('dock-install-btn'),
+  dockExportBtn: document.getElementById('dock-export-btn'),
+  dockCompareBtn: document.getElementById('dock-compare-btn'),
+  dockClearBtn: document.getElementById('dock-clear-btn'),
+  compareOverlay: document.getElementById('compare-overlay'),
+  compareHead: document.getElementById('compare-table-head'),
+  compareBody: document.getElementById('compare-table-body'),
+  compareSubtitle: document.getElementById('compare-subtitle'),
+  compareCloseBtn: document.getElementById('compare-close-btn'),
+  lightboxOverlay: document.getElementById('lightbox-overlay'),
+  lightboxImg: document.getElementById('lightbox-img'),
+  lightboxClose: document.getElementById('lightbox-close'),
   storeInstallHint: document.getElementById('store-install-hint'),
   storeInstallProgress: document.getElementById('store-install-progress'),
   storeInstallProgressText: document.getElementById('store-install-progress-text'),
@@ -75,6 +90,11 @@ const dom = {
   insightVerified: document.getElementById('insight-verified'),
   insightRating: document.getElementById('insight-rating'),
   insightSelected: document.getElementById('insight-selected'),
+  insightUsers: document.getElementById('insight-users'),
+  chartRatings: document.getElementById('chart-ratings'),
+  chartVerified: document.getElementById('chart-verified'),
+  chartVerifiedLabels: document.getElementById('chart-verified-labels'),
+  chartCategories: document.getElementById('chart-categories'),
   previewEmpty: document.getElementById('preview-empty'),
   previewContent: document.getElementById('preview-content'),
   previewIcon: document.getElementById('preview-icon'),
@@ -82,8 +102,16 @@ const dom = {
   previewName: document.getElementById('preview-name'),
   previewAuthor: document.getElementById('preview-author'),
   previewCategory: document.getElementById('preview-category'),
+  previewVerified: document.getElementById('preview-verified'),
   previewMeta: document.getElementById('preview-meta'),
+  previewDetails: document.getElementById('preview-details'),
+  previewUpdated: document.getElementById('preview-updated'),
+  previewUsers: document.getElementById('preview-users'),
   previewDesc: document.getElementById('preview-desc'),
+  previewPermissions: document.getElementById('preview-permissions'),
+  previewGallery: document.getElementById('preview-gallery'),
+  previewGalleryHint: document.getElementById('preview-gallery-hint'),
+  previewBadges: document.getElementById('preview-badges'),
   previewId: document.getElementById('preview-id'),
   previewLink: document.getElementById('preview-link'),
 
@@ -129,6 +157,9 @@ const state = {
   storeMinRating: 0,   // store search minimum rating filter
   storeSort: '',       // store search sort: '' | 'updated' | 'rating' | 'users'
   storeUpdatedMs: {},  // id -> last-updated epoch ms (fetched on demand)
+  storeDetails: {},    // id -> lazily loaded detail (screenshots, permissions…)
+  detailPending: new Set(), // ids whose detail fetch is in flight
+  previewShots: [],    // full-size URLs of the current preview gallery
   previewId: null      // id shown in the full-tab insights preview
 };
 
@@ -482,6 +513,64 @@ function formatUsers(n) {
   return String(n);
 }
 
+/** Formats an epoch timestamp as a compact "Updated" label. */
+function formatUpdated(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return null;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
+}
+
+/**
+ * Derives visual badges from Web Store data. Verified comes from the store
+ * badge; Popular/New/Featured are transparent heuristics based on the same
+ * public signals (users, last update, rating), never invented data.
+ */
+function getExtensionBadges(item) {
+  const badges = [];
+  const updatedMs = item.updatedMs ?? state.storeUpdatedMs[item.id] ?? null;
+  if (item.verified) {
+    badges.push({ kind: 'verified', label: '✓ Verified', title: 'Publisher verified by Google' });
+  }
+  if (typeof item.users === 'number' && item.users >= 1000000) {
+    badges.push({ kind: 'popular', label: 'Popular', title: 'Over 1M users' });
+  }
+  if (typeof updatedMs === 'number' && Date.now() - updatedMs < 90 * 24 * 3600 * 1000) {
+    badges.push({ kind: 'new', label: 'Recent', title: 'Updated in the last 90 days' });
+  }
+  if (item.verified && typeof item.rating === 'number' && item.rating >= 4.5 &&
+      typeof item.numRatings === 'number' && item.numRatings >= 1000) {
+    badges.push({ kind: 'featured', label: 'Top rated', title: 'Verified publisher, 4.5★+ with 1,000+ ratings' });
+  }
+  return badges;
+}
+
+/** Renders the badge row for a store extension. */
+function renderBadges(item) {
+  const badges = getExtensionBadges(item);
+  if (!badges.length) return '';
+  return `<div class="badge-row">${badges.map((b) =>
+    `<span class="ux-badge ux-badge--${b.kind}" title="${escapeHtml(b.title)}">${escapeHtml(b.label)}</span>`
+  ).join('')}</div>`;
+}
+
+/** Renders the compact rating/users/updated strip used on result cards. */
+function renderCardStats(item) {
+  const parts = [];
+  if (typeof item.users === 'number') {
+    parts.push(`<span class="is-strong">${escapeHtml(formatUsers(item.users))} users</span>`);
+  }
+  if (typeof item.rating === 'number') {
+    parts.push(`<span>★ ${item.rating.toFixed(1)}</span>`);
+  }
+  const updated = formatUpdated(item.updatedMs ?? state.storeUpdatedMs[item.id]);
+  if (updated) parts.push(`<span class="is-updated">${escapeHtml(updated)}</span>`);
+  if (!parts.length) return '';
+  return `<div class="store-card-stats">${parts.join(' · ')}</div>`;
+}
+
 /** Renders the Web Store meta line (publisher · rating · users), if any. */
 function renderStoreMetaLine(ext) {
   const parts = [];
@@ -494,6 +583,43 @@ function renderStoreMetaLine(ext) {
   }
   if (parts.length === 0) return '';
   return `<div class="ext-store" title="${escapeHtml(ext.author || 'Web Store data')}">${parts.join(' · ')}</div>`;
+}
+
+/**
+ * Lazily loads the detail-page payload for one id (screenshots, permissions,
+ * exact updated date). Uses the existing cached GET_STORE_META message so the
+ * service-worker message contract stays unchanged.
+ */
+async function ensureStoreDetail(id) {
+  if (!id || state.storeDetails[id] || state.detailPending.has(id)) return;
+  state.detailPending.add(id);
+  try {
+    const res = await sendToBackground({ type: 'GET_STORE_META', ids: [id] });
+    const meta = res?.ok ? res.metas?.[id] : null;
+    state.storeDetails[id] = meta || { empty: true };
+    if (meta) {
+      const item = state.storeResults.find((r) => r.id === id);
+      if (item) Object.assign(item, meta);
+      if (typeof meta.updatedMs === 'number') state.storeUpdatedMs[id] = meta.updatedMs;
+    }
+    renderInsights();
+    updateCardDetail(id);
+  } catch {
+    state.storeDetails[id] = { empty: true };
+  } finally {
+    state.detailPending.delete(id);
+  }
+}
+
+/** Updates a single card in place after its detail payload arrives. */
+function updateCardDetail(id) {
+  const card = dom.storeResults.querySelector(`.store-card[data-id="${CSS.escape(id)}"]`);
+  const item = state.storeResults.find((r) => r.id === id);
+  if (!card || !item) return;
+  const badges = card.querySelector('.card-badges');
+  const stats = card.querySelector('.card-stats');
+  if (badges) badges.innerHTML = renderBadges(item);
+  if (stats) stats.innerHTML = renderCardStats(item);
 }
 
 function renderExtensionCard(ext) {
@@ -1122,6 +1248,19 @@ dom.storeProxyInput.addEventListener('keydown', (e) => {
  * ------------------------------------------------------------------------ */
 
 /** Runs an online store search for the given query and renders the results. */
+/** Shows shimmer placeholder cards while a store query is in flight. */
+function renderStoreSkeletons(count = 6) {
+  dom.storeResults.innerHTML = Array.from({ length: count }, () => `
+    <div class="store-card-skeleton" aria-hidden="true">
+      <div class="skeleton-icon"></div>
+      <div class="skeleton-lines">
+        <div class="skeleton-line w70"></div>
+        <div class="skeleton-line w45"></div>
+        <div class="skeleton-line w85"></div>
+      </div>
+    </div>`).join('');
+}
+
 async function runStoreSearch(query) {
   const q = (query ?? '').trim();
   dom.storeResults.innerHTML = '';
@@ -1135,6 +1274,9 @@ async function runStoreSearch(query) {
   state.storeMinRating = 0;
   state.storeSort = '';
   state.storeUpdatedMs = {};
+  state.storeDetails = {};
+  state.detailPending.clear();
+  state.previewShots = [];
   state.previewId = null;
   dom.storeFilterUsers.value = '0';
   dom.storeVerified.checked = false;
@@ -1146,8 +1288,10 @@ async function runStoreSearch(query) {
   if (!q) { updateStoreSelectionUI(); return; }
 
   dom.storeSearchLoading.classList.remove('is-hidden');
+  renderStoreSkeletons();
   try {
     const res = await sendToBackground({ type: 'GET_STORE_SEARCH', query: q });
+    dom.storeResults.innerHTML = '';
     if (!res || res.ok === false) throw new Error('search failed');
     dom.storeSearchLoading.classList.add('is-hidden');
 
@@ -1170,7 +1314,16 @@ async function runStoreSearch(query) {
     }
     state.storeResults = res.results;
     renderStoreResults();
+
+    // Bounded background enrichment for the first few cards: last-updated is
+    // only on detail pages. Kept small so the public relay is not hammered.
+    const firstIds = res.results.slice(0, 4).map((r) => r.id);
+    setTimeout(() => {
+      if (!state.storeResults.some((r) => r.id === firstIds[0])) return;
+      firstIds.forEach((id) => ensureStoreDetail(id));
+    }, 900);
   } catch {
+    dom.storeResults.innerHTML = '';
     dom.storeSearchLoading.classList.add('is-hidden');
     dom.storeSearchStatus.textContent =
       'Search failed. Check the Web Store proxy in Settings.';
@@ -1215,6 +1368,92 @@ function getFilteredStoreResults() {
  * of the last hovered/selected store result. No-op in the compact popup where
  * the rail does not exist.
  */
+/** Renders the small distribution charts in the Overview rail. */
+function renderOverviewCharts(all) {
+  if (!dom.chartRatings) return;
+
+  const buckets = [
+    { label: '5★', min: 4.5 },
+    { label: '4★', min: 3.5 },
+    { label: '3★', min: 2.5 },
+    { label: '2★', min: 1.5 },
+    { label: '1★', min: 0 }
+  ].map((b) => ({
+    label: b.label,
+    count: all.filter((r) => typeof r.rating === 'number' && r.rating >= b.min).length -
+      all.filter((r) => typeof r.rating === 'number' && r.rating >= b.min + 1).length
+  }));
+  const maxRating = Math.max(1, ...buckets.map((b) => b.count));
+  dom.chartRatings.innerHTML = buckets.map((b) => `
+    <div class="chart-row">
+      <span>${b.label}</span>
+      <span class="chart-track"><span class="chart-fill" style="width:${(b.count / maxRating) * 100}%"></span></span>
+      <span>${b.count}</span>
+    </div>`).join('');
+
+  const verified = all.filter((r) => r.verified).length;
+  const pct = all.length ? (verified / all.length) * 100 : 0;
+  dom.chartVerified.innerHTML =
+    `<span class="chart-split-verified" style="width:${pct}%"></span><span class="chart-split-other"></span>`;
+  dom.chartVerifiedLabels.innerHTML =
+    `<span>${verified} verified</span><span>${all.length - verified} other</span>`;
+
+  const categories = new Map();
+  for (const r of all) {
+    const name = r.category || 'Uncategorized';
+    categories.set(name, (categories.get(name) || 0) + 1);
+  }
+  const top = [...categories.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const maxCat = Math.max(1, ...top.map(([, n]) => n));
+  dom.chartCategories.innerHTML = top.map(([name, count]) => `
+    <div class="chart-row" title="${escapeHtml(name)}">
+      <span class="chart-cat-label">${escapeHtml(name.slice(0, 12))}</span>
+      <span class="chart-track"><span class="chart-fill" style="width:${(count / maxCat) * 100}%"></span></span>
+      <span>${count}</span>
+    </div>`).join('');
+}
+
+/** Renders permissions and the screenshot gallery inside the preview. */
+function renderPreviewExtras(item) {
+  const detail = state.storeDetails[item.id] || {};
+  const permissions = [...new Set([
+    ...(item.permissions || []),
+    ...(detail.permissions || []),
+    ...(item.optionalPermissions || []),
+    ...(detail.optionalPermissions || []),
+    ...(item.hostPermissions || []),
+    ...(detail.hostPermissions || [])
+  ])];
+
+  if (permissions.length) {
+    dom.previewPermissions.innerHTML = `<strong>Permissions</strong><div class="permission-list">${
+      permissions.map((p) => `<span class="permission-chip">${escapeHtml(p)}</span>`).join('')
+    }</div>`;
+    dom.previewPermissions.classList.remove('is-hidden');
+  } else {
+    dom.previewPermissions.classList.add('is-hidden');
+  }
+
+  const shots = [...new Set([...(item.screenshots || []), ...(detail.screenshots || [])])].slice(0, 8);
+  state.previewShots = shots;
+  if (shots.length) {
+    dom.previewGallery.innerHTML = shots.map((url, i) => `
+      <button type="button" class="shot-thumb" data-shot="${i}" aria-label="Open screenshot ${i + 1}">
+        <img src="${escapeHtml(`${url}=s275-w275-h175`)}" alt="Screenshot ${i + 1}" loading="lazy">
+      </button>`).join('');
+    dom.previewGallery.classList.remove('is-hidden');
+    dom.previewGalleryHint.classList.add('is-hidden');
+  } else {
+    dom.previewGallery.classList.add('is-hidden');
+    const pending = state.detailPending.has(item.id) && !state.storeDetails[item.id];
+    dom.previewGalleryHint.innerHTML = pending
+      ? '<strong>Screenshots</strong>Loading store media…'
+      : '<strong>Screenshots</strong>No screenshots available for this extension.';
+    dom.previewGalleryHint.classList.remove('is-hidden');
+    if (!state.storeDetails[item.id]) ensureStoreDetail(item.id);
+  }
+}
+
 function renderInsights() {
   if (!dom.insightCount) return;
 
@@ -1224,6 +1463,8 @@ function renderInsights() {
   const ratings = all
     .map((r) => r.rating)
     .filter((n) => typeof n === 'number' && Number.isFinite(n));
+  const totalUsers = all.reduce(
+    (sum, r) => sum + (typeof r.users === 'number' && Number.isFinite(r.users) ? r.users : 0), 0);
 
   dom.insightCount.textContent = String(all.length);
   dom.insightCountNote.textContent = `${visible.length} shown`;
@@ -1232,6 +1473,8 @@ function renderInsights() {
     ? (ratings.reduce((sum, n) => sum + n, 0) / ratings.length).toFixed(1)
     : '—';
   dom.insightSelected.textContent = String(state.storeSelection.size);
+  dom.insightUsers.textContent = formatUsers(totalUsers) || '0';
+  renderOverviewCharts(all);
 
   const item = all.find((r) => r.id === state.previewId);
   if (!item) {
@@ -1242,13 +1485,20 @@ function renderInsights() {
 
   dom.previewEmpty.classList.add('is-hidden');
   dom.previewContent.classList.remove('is-hidden');
+  dom.previewBadges.innerHTML = renderBadges(item);
   dom.previewName.textContent = item.name || 'Unknown extension';
   dom.previewAuthor.textContent = item.author ? `by ${item.author}` : 'Unknown publisher';
+  dom.previewVerified.textContent = item.verified ? '✓ Verified publisher' : 'Unverified publisher';
   dom.previewCategory.textContent = item.category || 'Uncategorized';
   dom.previewMeta.innerHTML = renderStoreMetaLine(item);
+  const updated = formatUpdated(item.updatedMs ?? state.storeUpdatedMs[item.id]);
+  dom.previewUpdated.textContent = updated ? `Updated ${updated}` : 'Updated —';
+  dom.previewUsers.textContent = typeof item.users === 'number'
+    ? `${formatUsers(item.users)} users` : 'Users —';
   dom.previewDesc.textContent = item.description || 'No description available.';
   dom.previewId.textContent = item.id;
   dom.previewLink.href = `https://chromewebstore.google.com/detail/${item.id}`;
+  renderPreviewExtras(item);
 
   // Use the store icon when present, otherwise show initials.
   const initials = (item.name || '?').slice(0, 2).toUpperCase();
@@ -1310,7 +1560,7 @@ function renderStoreResults() {
       ? `<img class="store-card-icon" src="${escapeHtml(r.icon)}" alt="" loading="lazy">`
       : '<div class="store-card-icon"></div>';
     return `
-      <article class="store-card${isSel ? ' is-selected' : ''}" data-id="${escapeHtml(r.id)}">
+      <article class="store-card${isSel ? ' is-selected' : ''}" data-id="${escapeHtml(r.id)}" tabindex="0">
         <label class="sel-check" title="Select ${escapeHtml(r.name)}">
           <input type="checkbox" data-action="store-select" data-id="${escapeHtml(r.id)}" ${isSel ? 'checked' : ''}>
           <span class="sel-check-box"></span>
@@ -1323,7 +1573,9 @@ function renderStoreResults() {
               <span class="store-card-name">${escapeHtml(r.name)}</span>
               ${r.verified ? '<span class="store-card-verified" title="Verified publisher">✓</span>' : ''}
             </div>
+            <div class="card-badges">${renderBadges(r)}</div>
             ${meta}
+            <div class="card-stats">${renderCardStats(r)}</div>
             ${desc ? `<div class="store-card-desc">${desc}</div>` : ''}
           </div>
         </a>
@@ -1345,6 +1597,13 @@ function updateStoreSelectionUI() {
 
   dom.storeSelectionBar.classList.toggle('is-hidden', !hasResults || count === 0);
   dom.storeInstallHint.classList.toggle('is-hidden', count === 0);
+  dom.actionDock.classList.toggle('is-hidden', count === 0);
+  dom.dockCount.textContent = `${count} selected`;
+  dom.dockCompareBtn.disabled = count < 2;
+  if (dom.compareStoreBtn) {
+    dom.compareStoreBtn.disabled = count < 2;
+    dom.compareStoreBtn.textContent = count >= 2 ? `Compare (${count})` : 'Compare';
+  }
 
   if (hasResults) {
     dom.storeSelectAll.checked = selectedVisible === total && total > 0;
@@ -1385,6 +1644,25 @@ dom.storeResults.addEventListener('click', (e) => {
   chrome.tabs.create({ url, active: false }).catch((err) => {
     console.error('[ExtensionSync] failed to open store page:', err);
   });
+});
+
+// Keyboard activation on a focused card: Enter opens the store page, Space
+// toggles selection (matching the visible checkbox).
+dom.storeResults.addEventListener('keydown', (e) => {
+  const card = e.target.closest('.store-card');
+  if (!card || e.target !== card) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const link = card.querySelector('a.store-card-link');
+    if (link) chrome.tabs.create({ url: link.dataset.openStore || link.href, active: false });
+  } else if (e.key === ' ') {
+    e.preventDefault();
+    const cb = card.querySelector('input[data-action="store-select"]');
+    if (cb) {
+      cb.checked = !cb.checked;
+      cb.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
 });
 
 // Hover / keyboard focus update the full-tab preview without opening a tab.
@@ -1454,6 +1732,139 @@ dom.storeSort.addEventListener('change', async () => {
     await fetchSearchUpdated();
   }
   renderStoreResults();
+});
+
+/* --- Selection utilities: clear, export, compare --- */
+
+/** Clears the store selection and refreshes all dependent UI. */
+function clearStoreSelection() {
+  if (!state.storeSelection.size) return;
+  state.storeSelection.clear();
+  renderStoreResults();
+  showToast('Selection cleared.');
+}
+
+/**
+ * Exports the selected store extensions as a readable JSON document. Uses a
+ * blob URL clicked through an anchor (chrome.downloads.download ignores
+ * filenames for blob/data URLs in Chromium).
+ */
+function exportSelectedStoreResults() {
+  const picked = state.storeResults.filter((r) => state.storeSelection.has(r.id));
+  if (!picked.length) return;
+  const doc = {
+    schema: 1,
+    metadata: { source: 'chrome-web-store', generated: new Date().toISOString(), count: picked.length },
+    extensions: picked.map((r) => ({
+      id: r.id,
+      name: r.name,
+      version: null,
+      author: r.author || null,
+      verified: !!r.verified,
+      rating: r.rating ?? null,
+      users: r.users ?? null,
+      category: r.category || null,
+      webStoreUrl: `https://chromewebstore.google.com/detail/${r.id}`,
+      permissions: r.permissions || [],
+      optionalPermissions: r.optionalPermissions || [],
+      hostPermissions: r.hostPermissions || [],
+      screenshots: (r.screenshots || []).slice(0, 8)
+    }))
+  };
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${dateStamp()}_Extensions_Store_${picked.length}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`Exported ${picked.length} extension${picked.length === 1 ? '' : 's'} to Downloads.`);
+}
+
+/** Opens the comparison modal for the current selection. */
+async function openCompareModal() {
+  const picked = state.storeResults.filter((r) => state.storeSelection.has(r.id));
+  if (picked.length < 2) return;
+
+  dom.compareSubtitle.textContent =
+    `${picked.length} extensions · details from the Chrome Web Store`;
+  dom.compareOverlay.classList.remove('is-hidden');
+
+  // Last-updated is only on detail pages; load it for the compared ids so the
+  // table is complete. Cache lives in the service worker (24 h TTL).
+  await Promise.all(picked.map((r) => ensureStoreDetail(r.id)));
+  renderCompareTable();
+}
+
+/** Builds the side-by-side comparison table. */
+function renderCompareTable() {
+  const picked = state.storeResults.filter((r) => state.storeSelection.has(r.id));
+  if (picked.length < 2) return;
+
+  dom.compareHead.innerHTML = `<tr><th>Detail</th>${
+    picked.map((r) => `<th><span class="compare-name">${
+      r.icon ? `<img src="${escapeHtml(r.icon)}" alt="">` : ''
+    }${escapeHtml(r.name || r.id)}</span></th>`).join('')}</tr>`;
+
+  const rows = [
+    ['Publisher', (r) => `${escapeHtml(r.author || 'Unknown')}${r.verified ? ' ✓' : ''}`],
+    ['Rating', (r) => typeof r.rating === 'number' ? `★ ${r.rating.toFixed(1)} (${formatUsers(r.numRatings || 0)} ratings)` : '—'],
+    ['Users', (r) => typeof r.users === 'number' ? escapeHtml(formatUsers(r.users)) : '—'],
+    ['Category', (r) => escapeHtml(r.category || 'Uncategorized')],
+    ['Last update', (r) => escapeHtml(formatUpdated(r.updatedMs ?? state.storeUpdatedMs[r.id]) || '—')],
+    ['Permissions', (r) => {
+      const perms = [...new Set([...(r.permissions || []), ...(state.storeDetails[r.id]?.permissions || [])])];
+      return perms.length ? perms.map((p) => `<span class="permission-chip">${escapeHtml(p)}</span>`).join(' ') : '—';
+    }],
+    ['Host access', (r) => {
+      const hosts = [...new Set([...(r.hostPermissions || []), ...(state.storeDetails[r.id]?.hostPermissions || [])])];
+      return hosts.length ? hosts.map((p) => `<span class="permission-chip">${escapeHtml(p)}</span>`).join(' ') : '—';
+    }],
+    ['Store page', (r) => `<a href="https://chromewebstore.google.com/detail/${r.id}" target="_blank" rel="noopener">Open ↗</a>`]
+  ];
+
+  dom.compareBody.innerHTML = rows.map(([label, value]) => `
+    <tr><th>${label}</th>${picked.map((r) => `<td>${value(r)}</td>`).join('')}</tr>`).join('');
+}
+
+/** Opens a screenshot in the full-viewport lightbox. */
+function openLightbox(index) {
+  const url = state.previewShots[index];
+  if (!url) return;
+  dom.lightboxImg.src = url;
+  dom.lightboxOverlay.classList.remove('is-hidden');
+  dom.lightboxClose.focus();
+}
+
+function closeLightbox() {
+  dom.lightboxOverlay.classList.add('is-hidden');
+  dom.lightboxImg.removeAttribute('src');
+}
+
+dom.compareStoreBtn.addEventListener('click', openCompareModal);
+dom.dockCompareBtn.addEventListener('click', openCompareModal);
+dom.dockExportBtn.addEventListener('click', exportSelectedStoreResults);
+dom.dockClearBtn.addEventListener('click', clearStoreSelection);
+dom.dockInstallBtn.addEventListener('click', installSelectedStoreResults);
+dom.compareCloseBtn.addEventListener('click', () => dom.compareOverlay.classList.add('is-hidden'));
+dom.compareOverlay.addEventListener('click', (e) => {
+  if (e.target === dom.compareOverlay) dom.compareOverlay.classList.add('is-hidden');
+});
+dom.lightboxClose.addEventListener('click', closeLightbox);
+dom.lightboxOverlay.addEventListener('click', (e) => {
+  if (e.target === dom.lightboxOverlay) closeLightbox();
+});
+dom.previewGallery.addEventListener('click', (e) => {
+  const thumb = e.target.closest('.shot-thumb');
+  if (thumb) openLightbox(Number(thumb.dataset.shot));
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!dom.lightboxOverlay.classList.contains('is-hidden')) closeLightbox();
+  else if (!dom.compareOverlay.classList.contains('is-hidden')) dom.compareOverlay.classList.add('is-hidden');
 });
 
 /**

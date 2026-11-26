@@ -70,7 +70,7 @@ Clés définies dans `STORAGE_KEYS` (`background.js`) :
 | `extensionsync_version` | local | Version du schéma (1). |
 
 Autres clés internes :
-- `es_meta_<extensionId>` (local) : cache `{ author, rating, numRatings, users, updatedMs, ts }`, TTL 24 h (`META_TTL_MS`).
+- `es_meta_<extensionId>` (local) : cache `{ author, rating, numRatings, users, updatedMs, category, categorySlug, verified, screenshots, permissions, optionalPermissions, hostPermissions, ts }`, TTL 24 h (`META_TTL_MS`). Les champs `screenshots`/`permissions` sont aussi disponibles directement dans les résultats de recherche (`node[5]`/`node[16]` et `node[18]` du payload `ds:1`) : le popup ne charge la page détail que pour la date de mise à jour et les médias manquants.
 
 **Règle d'or :** ne jamais lire ces clés en dur dans un seul fichier. `popup.js` et `background.js` doivent rester alignés.
 
@@ -139,8 +139,17 @@ Tous passent par `chrome.runtime.sendMessage` et reçoivent `{ ok, ... }`.
 
 ⚠️ Relay gratuit Jina : ~20 requêtes/min/IP. Les métadonnées sont cachées 24 h. Si tu ajoutes un autre relay, garde le contrat `error` distinct et mets à jour `manifest.json`.
 
+### 6.4bis Search premium (badges, galerie, comparaison, stats)
+- Les résultats `ds:1` contiennent déjà `screenshots` (`node[5]`, `node[16]`) et `permissions` (`node[18]`) : le popup les utilise directement, **sans fetch supplémentaire**. `ensureStoreDetail(id)` ne charge la page détail (via `GET_STORE_META`, cache 24 h) que pour la date de mise à jour et les médias manquants.
+- Badges : `Verified` vient du store ; `Popular` (≥1M users), `Recent` (≤90 jours) et `Top rated` (≥4,5★, ≥1000 notes, vérifié) sont des heuristiques documentées dans les `title`.
+- `renderOverviewCharts()` affiche distribution des notes, verified/non-verified et top catégories ; `insight-users` cumule les utilisateurs.
+- `openCompareModal()` / `renderCompareTable()` construisent le tableau à partir de `state.storeSelection` (≥2). `exportSelectedStoreResults()` télécharge un JSON via ancre + blob URL.
+- Galerie : vignettes `=s275-w275-h175`, clic → lightbox avec l’URL CDN brute (pleine taille). Toujours garder `error` distinct de « zéro résultat ».
+
 ### 6.5 Métadonnées
-`parseStoreMeta()` cherche `ds:0` sur la page détail : `author` (Offered by ou manifest `item[18]`), `rating` (`item[3]`), `numRatings` (`item[4]`), `users` (`item[14]`), `updatedMs` (texte « Updated »). `getStoreMetas()` sert le cache puis fetch par lots de 3. Échec = champ `null`, jamais fatal.
+`parseStoreMeta()` cherche `ds:0` sur la page détail : `author` (Offered by, puis `outer[10][7]`, puis manifest `item[18]`), `rating` (`item[3]`), `numRatings` (`item[4]`), `users` (`item[14]`), `updatedMs` (`outer[14][0]` en secondes, fallback texte « Updated »), `screenshots` (`outer[5]`), `permissions` (`JSON.parse(item[18])`), `category` (libellé DOM), `verified` (badge « Created by the owner… »). `getStoreMetas()` sert le cache puis fetch par lots de 3. Échec = champ `null`, jamais fatal.
+
+⚠️ `parseVerifiedIds()` doit découper entre deux tokens `jslog` consécutifs : une fenêtre fixe de 5000 caractères produisait des faux positifs (badge d’une autre carte).
 
 ### 6.6 Install Selected (agent local)
 `popup.js::installSelectedStoreResults()` :
