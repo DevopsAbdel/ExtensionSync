@@ -26,9 +26,9 @@
 
   /* Text */
   --text-primary:  #E8E9EE;
-  --text-secondary:#B4B6C0;
-  --text-muted:    #8A8A92;
-  --text-faint:    #5C5C64;
+  --text-secondary:#C6C8D2;
+  --text-muted:    #A2A4AF;
+  --text-faint:    #80828D;
 
   /* Status */
   --success: #22C55E;
@@ -1561,10 +1561,6 @@ body:not(.is-full-tab) .insights-preview {
   padding: var(--space-3);
 }
 
-body:not(.is-full-tab) .insight-charts {
-  display: none;
-}
-
 /* --- Insights tabs: preview first, statistics behind a second tab --- */
 .insights-tabs {
   display: flex;
@@ -1881,6 +1877,28 @@ body.is-full-tab .insights-stats {
 .stat-card:hover {
   border-color: var(--border-violet);
   box-shadow: 0 0 12px -3px var(--neon-violet-dim);
+}
+
+/* Selected = 0 is informational, not an active call to action. */
+.stat-card.is-muted {
+  border-color: var(--border-default);
+  background: var(--bg-surface);
+  box-shadow: none;
+}
+
+.stat-card.is-muted:hover {
+  border-color: var(--border-elevated);
+  box-shadow: none;
+}
+
+.stat-card.is-muted strong {
+  color: var(--text-secondary);
+  text-shadow: none;
+}
+
+.stat-card.is-muted .stat-label,
+.stat-card.is-muted .stat-note {
+  color: var(--text-muted);
 }
 
 .stat-label {
@@ -2455,12 +2473,21 @@ body.drawer-open {
 }
 
 /* --- Overview visual statistics --- */
-.stat-card-wide {
+.stat-card-primary {
   grid-column: 1 / -1;
+  border-color: var(--border-cyan);
+  background: linear-gradient(135deg, rgba(0, 229, 255, 0.1), rgba(139, 125, 190, 0.06)), var(--bg-inset);
 }
 
-.stat-card-wide strong {
-  font-size: 20px;
+.stat-card-primary .stat-label {
+  color: var(--text-secondary);
+}
+
+.stat-card-primary strong {
+  font-size: 32px;
+  line-height: 1.05;
+  color: var(--neon-cyan);
+  text-shadow: 0 0 16px var(--neon-cyan-dim);
 }
 
 .insight-charts {
@@ -2473,38 +2500,80 @@ body.drawer-open {
   min-width: 0;
 }
 
+.chart-block + .chart-block {
+  margin-top: 2px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-default);
+}
+
 .chart-title {
   display: block;
-  margin-bottom: 5px;
-  font-size: 9px;
+  margin-bottom: 6px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-secondary);
 }
 
 .chart-bars {
   display: grid;
-  gap: 4px;
+  gap: 5px;
 }
 
 .chart-row {
+  --chart-label: 24px;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 30px;
+  grid-template-columns: var(--chart-label) minmax(32px, 1fr) auto;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  min-width: 0;
   font-size: 10px;
-  color: var(--text-muted);
+  line-height: 1.3;
+  color: var(--text-secondary);
 }
 
-.chart-row span:last-child {
-  text-align: right;
+.chart-row-category {
+  --chart-label: 86px;
+}
+
+.chart-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
+.chart-row-category .chart-name {
+  font-weight: 600;
+}
+
+.chart-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 56px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-percent {
+  color: var(--neon-cyan);
+  font-weight: 700;
+}
+
+.chart-count {
+  color: var(--text-muted);
+}
+
 .chart-track {
-  height: 5px;
+  height: 6px;
+  min-width: 32px;
   overflow: hidden;
+  border: 1px solid var(--border-default);
   border-radius: 999px;
   background: var(--bg-inset);
 }
@@ -2518,8 +2587,9 @@ body.drawer-open {
 
 .chart-split {
   display: flex;
-  height: 7px;
+  height: 8px;
   overflow: hidden;
+  border: 1px solid var(--border-default);
   border-radius: 999px;
   background: var(--bg-inset);
 }
@@ -2536,10 +2606,19 @@ body.drawer-open {
 
 .chart-labels {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  margin-top: 4px;
+  gap: 2px 8px;
+  margin-top: 5px;
   font-size: 10px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
+}
+
+.chart-labels span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* --- Enriched preview --- */
@@ -3118,6 +3197,40 @@ body.drawer-open {
   .dock-count {
     width: 100%;
     text-align: center;
+  }
+}
+
+/* Narrow 380–500px windows keep every statistic readable without clipping. */
+@media (max-width: 500px) {
+  .stat-grid {
+    gap: 6px;
+  }
+
+  .stat-card {
+    padding: var(--space-2);
+  }
+
+  .stat-card-primary strong {
+    font-size: 28px;
+  }
+
+  .chart-row {
+    gap: 6px;
+  }
+
+  .chart-row-category {
+    --chart-label: 72px;
+  }
+
+  .chart-value {
+    min-width: 52px;
+    gap: 4px;
+    font-size: 9px;
+  }
+
+  .chart-labels {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 

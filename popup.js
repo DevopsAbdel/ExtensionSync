@@ -112,6 +112,7 @@ const dom = {
   insightRating: document.getElementById('insight-rating'),
   insightSelected: document.getElementById('insight-selected'),
   insightUsers: document.getElementById('insight-users'),
+  statSelectedCard: document.getElementById('stat-card-selected'),
   chartRatings: document.getElementById('chart-ratings'),
   chartVerified: document.getElementById('chart-verified'),
   chartVerifiedLabels: document.getElementById('chart-verified-labels'),
@@ -1644,6 +1645,8 @@ function getFilteredStoreResults() {
 function renderOverviewCharts(all) {
   if (!dom.chartRatings) return;
 
+  const rated = all.filter((r) => typeof r.rating === 'number' && Number.isFinite(r.rating));
+  const ratedTotal = rated.length;
   const buckets = [
     { label: '5★', min: 4.5 },
     { label: '4★', min: 3.5 },
@@ -1652,23 +1655,31 @@ function renderOverviewCharts(all) {
     { label: '1★', min: 0 }
   ].map((b) => ({
     label: b.label,
-    count: all.filter((r) => typeof r.rating === 'number' && r.rating >= b.min).length -
-      all.filter((r) => typeof r.rating === 'number' && r.rating >= b.min + 1).length
+    count: rated.filter((r) => r.rating >= b.min && r.rating < b.min + 1).length
   }));
-  const maxRating = Math.max(1, ...buckets.map((b) => b.count));
-  dom.chartRatings.innerHTML = buckets.map((b) => `
-    <div class="chart-row">
-      <span>${b.label}</span>
-      <span class="chart-track"><span class="chart-fill" style="width:${(b.count / maxRating) * 100}%"></span></span>
-      <span>${b.count}</span>
-    </div>`).join('');
+  dom.chartRatings.innerHTML = buckets.map((b) => {
+    const pct = ratedTotal ? Math.round((b.count / ratedTotal) * 100) : 0;
+    const label = `${b.label}: ${b.count} of ${ratedTotal} rated extensions (${pct}%)`;
+    return `
+    <div class="chart-row chart-row-rating" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
+      <span class="chart-name">${b.label}</span>
+      <span class="chart-track"><span class="chart-fill" style="width:${pct}%"></span></span>
+      <span class="chart-value" title="${b.count} extensions · ${pct}% of rated results">
+        <span class="chart-percent">${pct}%</span><span class="chart-count">${b.count}</span>
+      </span>
+    </div>`;
+  }).join('');
 
   const verified = all.filter((r) => r.verified).length;
-  const pct = all.length ? (verified / all.length) * 100 : 0;
+  const other = all.length - verified;
+  const pct = all.length ? Math.round((verified / all.length) * 100) : 0;
+  const verifiedLabel = `${verified}/${all.length} verified (${pct}%)`;
+  dom.chartVerified.title = `${verifiedLabel} · ${other} other`;
   dom.chartVerified.innerHTML =
     `<span class="chart-split-verified" style="width:${pct}%"></span><span class="chart-split-other"></span>`;
   dom.chartVerifiedLabels.innerHTML =
-    `<span>${verified} verified</span><span>${all.length - verified} other</span>`;
+    `<span title="${verifiedLabel}">${verifiedLabel}</span>` +
+    `<span title="${other} other publishers">· ${other} other</span>`;
 
   const categories = new Map();
   for (const r of all) {
@@ -1676,13 +1687,18 @@ function renderOverviewCharts(all) {
     categories.set(name, (categories.get(name) || 0) + 1);
   }
   const top = [...categories.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const maxCat = Math.max(1, ...top.map(([, n]) => n));
-  dom.chartCategories.innerHTML = top.map(([name, count]) => `
-    <div class="chart-row" title="${escapeHtml(name)}">
-      <span class="chart-cat-label">${escapeHtml(name.slice(0, 12))}</span>
-      <span class="chart-track"><span class="chart-fill" style="width:${(count / maxCat) * 100}%"></span></span>
-      <span>${count}</span>
-    </div>`).join('');
+  dom.chartCategories.innerHTML = top.map(([name, count]) => {
+    const catPct = all.length ? Math.round((count / all.length) * 100) : 0;
+    const label = `${name} — ${count} of ${all.length} results (${catPct}%)`;
+    return `
+    <div class="chart-row chart-row-category" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
+      <span class="chart-name chart-cat-label" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+      <span class="chart-track"><span class="chart-fill" style="width:${catPct}%"></span></span>
+      <span class="chart-value" title="${count} extensions · ${catPct}% of results">
+        <span class="chart-percent">${catPct}%</span><span class="chart-count">${count}</span>
+      </span>
+    </div>`;
+  }).join('');
 }
 
 /** Renders permissions and the screenshot gallery inside the preview. */
@@ -1927,11 +1943,15 @@ function renderInsights() {
 
   dom.insightCount.textContent = String(all.length);
   dom.insightCountNote.textContent = `${visible.length} shown`;
+  dom.insightCountNote.title = `${visible.length} of ${all.length} results shown`;
   dom.insightVerified.textContent = String(verified);
   dom.insightRating.textContent = ratings.length
     ? (ratings.reduce((sum, n) => sum + n, 0) / ratings.length).toFixed(1)
     : '—';
   dom.insightSelected.textContent = String(state.storeSelection.size);
+  if (dom.statSelectedCard) {
+    dom.statSelectedCard.classList.toggle('is-muted', state.storeSelection.size === 0);
+  }
   dom.insightUsers.textContent = formatUsers(totalUsers) || '0';
   renderOverviewCharts(all);
 

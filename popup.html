@@ -257,6 +257,11 @@
             <section id="insights-panel-stats" class="insights-panel insights-stats"
                      role="tabpanel" aria-labelledby="insights-tab-stats" hidden>
               <div class="stat-grid">
+                <div class="stat-card stat-card-primary" id="stat-card-users">
+                  <span class="stat-label">Total users</span>
+                  <strong id="insight-users">0</strong>
+                  <span class="stat-note" title="Cumulative reach across all results">cumulative reach</span>
+                </div>
                 <div class="stat-card">
                   <span class="stat-label">Extensions</span>
                   <strong id="insight-count">0</strong>
@@ -265,22 +270,17 @@
                 <div class="stat-card">
                   <span class="stat-label">Verified</span>
                   <strong id="insight-verified">0</strong>
-                  <span class="stat-note">publishers</span>
+                  <span class="stat-note" title="Verified publishers">publishers</span>
                 </div>
                 <div class="stat-card">
                   <span class="stat-label">Avg. rating</span>
                   <strong id="insight-rating">—</strong>
-                  <span class="stat-note">★ average</span>
+                  <span class="stat-note" title="Average store rating">★ average</span>
                 </div>
-                <div class="stat-card">
+                <div class="stat-card" id="stat-card-selected">
                   <span class="stat-label">Selected</span>
                   <strong id="insight-selected">0</strong>
-                  <span class="stat-note">ready to install</span>
-                </div>
-                <div class="stat-card stat-card-wide">
-                  <span class="stat-label">Total users</span>
-                  <strong id="insight-users">0</strong>
-                  <span class="stat-note">cumulative reach</span>
+                  <span class="stat-note" title="Ready to install">ready to install</span>
                 </div>
               </div>
 
