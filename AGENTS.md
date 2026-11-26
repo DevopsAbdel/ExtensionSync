@@ -1,0 +1,217 @@
+# AGENTS.md — Guide pour agent IA travaillant sur ExtensionSync
+
+Ce fichier donne le contexte complet pour continuer le développement sans redécouvrir le projet.
+Propriétaire : DevopsAbdel — dépôt `https://github.com/DevopsAbdel/ExtensionSync.git`.
+État courant : `main` synchronisé avec `origin/main` au commit `c0818bb`.
+
+---
+
+## 1. But du projet
+
+ExtensionSync est une extension Chromium **Manifest V3** (Chrome / Brave / Edge) qui permet de :
+
+1. **Exporter** la liste des extensions installées dans un fichier JSON lisible.
+2. **Importer** ce fichier sur un autre profil/PC et ouvrir les pages Web Store correspondantes.
+3. **Synchroniser** un payload compact via `chrome.storage.sync` (cross-comptes) et/ou un endpoint REST.
+4. **Rechercher** des extensions directement dans le Chrome Web Store depuis le popup.
+5. **Installer en masse** les extensions sélectionnées via un agent local Node (`/install`) qui remplace les fichiers de préférences du navigateur.
+
+Pas de build system, pas de dépendances npm, pas de framework : du JS natif + HTML + CSS.
+
+---
+
+## 2. Contraintes MV3 importantes
+
+- `background.js` est un **service worker éphémère** : il peut être tué après ~30 s d'inactivité.
+  - Aucun état global persistant. Tout est dans `chrome.storage`.
+  - Tous les listeners `chrome.*` doivent être enregistrés **au niveau global, de façon synchrone**.
+  - Les handlers `onMessage` qui répondent de façon asynchrone **doivent `return true`**.
+- Le popup est recréé à chaque ouverture : `popup.js` réhydrate son état depuis le storage dans `DOMContentLoaded`.
+- Aucun script inline (CSP `script-src 'self'`).
+- **Installation silencieuse d'une extension par une autre est impossible en MV3.** L'agent local contourne ça en écrivant les `Preferences` du profil avec `location: 4` (unpacked / developer mode), navigateur fermé.
+- Le Chrome Web Store envoie `Cross-Origin-Resource-Policy: same-site` : le worker ne peut pas lire les pages directement, même avec host permissions. Il faut un **proxy CORS**.
+- `chrome.storage.sync` : max ~8 Ko par clé, ~100 Ko au total → payload découpé en chunks (`es_chunk_N` + `extensionsync_manifest`).
+- `chrome.storage.local` **n'est pas synchronisé** entre machines. C'est la raison d'être du proxy public intégré.
+
+---
+
+## 3. Structure des fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `manifest.json` | MV3, permissions `management`, `downloads`, `storage`, `identity`, `contextMenus`, `commands` (Alt+Shift+E), `host_permissions` (`localhost`, `127.0.0.1`, `https://r.jina.ai/*`). |
+| `background.js` | Source de vérité du payload, parsing Web Store, messages popup ⇄ worker, sync endpoint, résolution du proxy, ouverture de la vue persistante. |
+| `popup.html` | UI 5 onglets : Search / Export / Import / Sync / Config. |
+| `popup.css` | Thème neon cyber-dark (variables `--cyan`, `--violet`, fond `#0A0A0C`). |
+| `popup.js` | Toute la logique UI : rendu, filtres, export, import, recherche store, installation. |
+| `icons/` | icon16 / 48 / 128. |
+| `tools/cors-proxy-node.js` | Serveur Node sans dépendance : `/cors?url=<CWS>` + `/install` (agent d'installation). Port par défaut 8123. |
+| `tools/cors-proxy-worker.js` | Variante Cloudflare Worker du même contrat (`/cors?url=`, ACAO `*`). |
+| `tools/start-cors-proxy.ps1` | Lance le proxy local en arrière-plan si le port 8123 est libre. |
+| `tools/install-crx.js` | Parse CRX2/CRX3, dérive l'ID depuis la clé publique (SHA-256 → alphabet `a-p`), enregistre l'extension dans `Preferences` / `Secure Preferences`. |
+| `tools/install-extensions.cmd` | Wrapper Windows : tue le navigateur, appelle `install-crx.js`, relance. |
+| `tools/install-config.json` | `{ browser, crxDir, profile }` lu par l'agent local. Valeurs actuelles : brave, `C:\crx`, `Default`. |
+| `README.md` | Doc utilisateur. |
+| `AGENTS.md` | Ce fichier. |
+
+---
+
+## 4. Contrat de stockage (à garder synchrone entre popup.js et background.js)
+
+Clés définies dans `STORAGE_KEYS` (`background.js`) :
+
+| Clé | Storage | Contenu |
+|---|---|---|
+| `es_chunk_0..N` | sync | Fragments du payload (`~7000` octets max chacun). |
+| `extensionsync_manifest` | sync | `{ chunkCount, extensionCount, sizeBytes }`. |
+| `extensionsync_endpoint` | local | URL HTTPS du webhook custom (payload POSTé à chaque refresh). |
+| `extensionsync_store_proxy` | local | URL du proxy custom. **Vide/absent = relay public automatique.** |
+| `extensionsync_last_sync_at` | local | Timestamp du dernier refresh réussi. |
+| `extensionsync_version` | local | Version du schéma (1). |
+
+Autres clés internes :
+- `es_meta_<extensionId>` (local) : cache `{ author, rating, numRatings, users, updatedMs, ts }`, TTL 24 h (`META_TTL_MS`).
+
+**Règle d'or :** ne jamais lire ces clés en dur dans un seul fichier. `popup.js` et `background.js` doivent rester alignés.
+
+---
+
+## 5. Contrat de messages (popup → background)
+
+Tous passent par `chrome.runtime.sendMessage` et reçoivent `{ ok, ... }`.
+
+| `type` | Payload entrant | Réponse | Notes |
+|---|---|---|---|
+| `GET_PAYLOAD` | — | `{ ok, payload, lastSyncAt }` | Recalcule le payload si vide. Utilisé par l'import pour détecter les extensions déjà installées. |
+| `REFRESH_PAYLOAD` | — | `{ ok, payload }` | Re-scan `management.getAll()`, réécrit chunks, POST endpoint, met à jour `last_sync_at`. |
+| `PUSH_TO_CUSTOM_ENDPOINT` | — | `{ ok, pushed }` | Push sans re-scan. |
+| `SET_CUSTOM_ENDPOINT` | `url` | `{ ok }` | HTTPS uniquement (validé côté popup). |
+| `GET_CUSTOM_ENDPOINT` | — | `{ ok, endpoint }` | |
+| `GET_STORE_META` | `ids: string[]` | `{ ok, metas: { [id]: meta } }` | Concurrence bornée à 3, cache 24 h. |
+| `GET_STORE_SEARCH` | `query` | `{ ok, configured, results, error }` | `error` non-null = échec du relay (≠ zéro résultat). |
+| `SET_STORE_PROXY` | `url` | `{ ok }` | Vide ou URL du relay intégré → supprime l'override. Invalide le cache meta. |
+| `GET_STORE_PROXY` | — | `{ ok, proxy, activeProxy, isDefault }` | `proxy` reste `''` quand c'est l'auto (compatibilité with `localAgentUrl()`). |
+| `OPEN_IN_TAB` | — | `{ ok }` | Ouvre `popup.html?tab=1`. |
+
+Événements sans message :
+- `management.onInstalled / onUninstalled / onEnabled / onDisabled` → `schedulePayloadRefresh()` (debounce 800 ms).
+- `contextMenus.onClicked` et `runtime.onCommand` (`open-extension-sync`) → `openExtensionSync()`.
+- `runtime.onInstalled` (reason `install`) → seed defaults + refresh initial.
+
+---
+
+## 6. Flux principaux
+
+### 6.1 Initialisation du popup
+`DOMContentLoaded` → `activateTab('search')` → masque le bouton « Open in tab » si `?tab=1` → wire les events → `loadExtensions()`.
+
+`loadExtensions()` :
+1. `chrome.management.getAll()`, exclut `chrome.runtime.id` et `ext.type !== 'extension'`.
+2. Construit des records `{ name, id, version, enabled, mayDisable, installType, webStoreUrl, author/rating/users = null }`.
+3. `enrichWithStoreMeta()` via `GET_STORE_META`.
+4. `renderExportGrid()`, puis `REFRESH_PAYLOAD` best-effort.
+5. En cas d'erreur `management`, fallback sur `GET_PAYLOAD`.
+
+### 6.2 Export
+`exportAll(appliedIds?)` → re-enumère **tout** via `management.getAll()` (source de vérité), filtre sur la sélection si fournie, `toBackupRecord()` (permissions triées, plus grosse icône), document `{ schema, metadata, extensions }`, fichier `yyyy-MM-dd_Extensions_{browser}_{profile}.json`.
+
+⚠️ Le téléchargement passe par une ancre `<a download>` + blob URL cliquée dans le geste utilisateur. **Ne pas revenir à `chrome.downloads.download`** : Chromium ignore `filename` pour les data:/blob: (bug historique).
+
+`detectBrowser()` check `navigator.brave.isBrave()` avant le UA (Brave retire « Brave » de son UA). `detectProfileLabel()` utilise `chrome.identity.getProfileUserInfo()` (email → partie locale) sinon `No_Profil`.
+
+### 6.3 Import / Initialize Sync Launch
+`handleImportFile()` valide le JSON, garde les records avec un `id` string → `renderImportDashboard()` :
+- compare avec `GET_PAYLOAD` pour marquer « Installed » (case désactivée).
+- `initializeSyncLaunch()` ouvre chaque URL (`webStoreUrl` ou `https://chromewebstore.google.com/detail/-/<id>`) avec `chrome.tabs.create` séquentiel + 350 ms entre chaque.
+
+### 6.4 Recherche Web Store (proxy automatique)
+**Comportement voulu : aucun réglage sur un nouveau PC.**
+
+- `DEFAULT_STORE_PROXY = 'https://r.jina.ai'` dans `background.js` (et `DEFAULT_STORE_PROXY` miroir dans `popup.js`).
+- `resolveStoreProxy()` : override local valide → sinon relay intégré.
+- `buildProxyFetchUrl()` :
+  - relay intégré → `https://r.jina.ai/<encodeURIComponent(targetCWS)>`
+  - proxy custom → `<base>?url=<encodeURIComponent(targetCWS)>`, avec normalisation d'un `?url=` traînant.
+- `proxyFetchHeaders()` ajoute `X-Return-Format: html` pour le relay (sinon Jina renvoie du Markdown et le parser ne trouve rien).
+- `host_permissions` inclut `https://r.jina.ai/*` (nécessaire pour le fetch cross-origin du service worker).
+- `parseStoreSearch()` cherche `AF_initDataCallback({key: 'ds:1'`, extrait le JSON, scanne récursivement les tableaux de 20 champs `[id, icon, name, rating, numRatings, ..., users, ..., category, ...]`. `parseVerifiedIds()` décode les tokens base64 des cartes.
+- `searchWebStore()` renvoie `{ results, error }`. Si `error`, le popup affiche « Store search is temporarily unavailable (…) » ; le message « No extensions found on the Chrome Web Store. » est réservé à une recherche réellement sans résultat.
+
+⚠️ Relay gratuit Jina : ~20 requêtes/min/IP. Les métadonnées sont cachées 24 h. Si tu ajoutes un autre relay, garde le contrat `error` distinct et mets à jour `manifest.json`.
+
+### 6.5 Métadonnées
+`parseStoreMeta()` cherche `ds:0` sur la page détail : `author` (Offered by ou manifest `item[18]`), `rating` (`item[3]`), `numRatings` (`item[4]`), `users` (`item[14]`), `updatedMs` (texte « Updated »). `getStoreMetas()` sert le cache puis fetch par lots de 3. Échec = champ `null`, jamais fatal.
+
+### 6.6 Install Selected (agent local)
+`popup.js::installSelectedStoreResults()` :
+1. `localAgentUrl()` : prend le proxy configuré s'il est localhost, sinon sonde `http://localhost:8123/cors?` (400 attendu = agent vivant).
+2. `POST { ids }` à `/install` :
+   - `202` → `{ present, missing }`, toast.
+   - `409` → installation déjà en cours.
+   - sinon erreur + log `tools/install.log`.
+3. Si agent injoignable → `exportInstallIds()` télécharge `extensionsync-install.json` dans `Downloads` et l'utilisateur lance `tools/install-extensions.cmd`.
+
+Côté agent (`cors-proxy-node.js`) :
+- Refuse toute requête `/install` dont l'`Origin` ne commence pas par `chrome-extension://`.
+- Valide les IDs `/^[a-p]{32}$/`.
+- `readInstallConfig()` lit `install-config.json` (tolère un BOM).
+- `runInstall()` : pour chaque ID, cherche `<id>.crx` dans `crxDir` **ou** une copie installée dans les profils Brave/Chrome/Edge → copie dans `<User Data>/ExtensionSync/<id>` → appelle `install-crx.js` (CRX ou `--register-id/--register-path`) → ferme et relance le navigateur si `relaunch !== false`.
+- `install-crx.js` : lit/écrit `Preferences` + `Secure Preferences` du profil, `extensions.settings.<id>.location = 4`, décompresse le ZIP du CRX, dérive l'ID du SHA-256 de la clé publique.
+
+---
+
+## 7. Pièges déjà rencontrés (ne pas réintroduire)
+
+1. **`?url=` dupliqué** : un proxy saisi avec `?url=` produisait `?url=&url=...` → 400 → « no extensions found ». `buildProxyFetchUrl()` normalise ça.
+2. **Proxy dans `storage.local`** : perdu sur chaque nouveau PC. D'où le relay intégré.
+3. **Brave UA** : `navigator.brave.isBrave()` avant le regex UA.
+4. **`chrome.downloads.download` ignore `filename`** pour blob/data → utiliser l'ancre.
+5. **`Buffer` n'existe pas dans un service worker MV3** → `atob` + `TextDecoder` (`base64DecodeToUtf8`).
+6. **`contextMenus` / `onCommand` absents** peuvent faire échouer l'enregistrement du SW → garder les gardes `if (chrome.contextMenus)` / `if (chrome.runtime?.onCommand)`.
+7. **État du popup vs worker** : le popup étant éphémère, ne jamais stocker de résultats de recherche dans le worker ; ils vivent dans `state` du popup.
+8. **Cache meta lié au proxy** : `SET_STORE_PROXY` doit purger les clés `es_meta_*`.
+9. **IDs d'extension = 32 caractères `[a-p]`** ; le parser search l'exige (`node.length === 20` + regex).
+
+---
+
+## 8. Commandes utiles
+
+```powershell
+# Depuis la racine du dépôt
+node --check background.js
+node --check popup.js
+node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8'))"
+
+# Proxy local (optionnel, override manuel)
+node tools/cors-proxy-node.js 8123
+powershell -File tools\start-cors-proxy.ps1
+
+# Installer manuellement des CRX
+node tools\install-crx.js --file "%USERPROFILE%\Downloads\extensionsync-install.json" --crx-dir C:\crx --browser brave --profile Default
+node tools\install-crx.js --dry-run C:\crx\xxx.crx
+
+# Git
+git status -sb
+git fetch origin --prune
+```
+
+Pour tester le relay intégré sans navigateur :
+
+```powershell
+$q = [uri]::EscapeDataString('https://chromewebstore.google.com/search/uBlock')
+curl.exe -s -H "X-Return-Format: html" "https://r.jina.ai/$q"
+```
+
+La réponse doit contenir `AF_initDataCallback({key: 'ds:1'` et donner ~10 résultats pour `uBlock`.
+
+---
+
+## 9. Règles pour l'agent
+
+- Écrire en français dans les réponses à l'utilisateur ; le code et les commentaires existants sont en anglais → rester cohérent.
+- Ne pas ajouter de dépendance npm : le projet est volontairement sans build ni node_modules.
+- Ne pas committer/pousser sans accord explicite (sauf demande contraire).
+- Avant de modifier une clé de storage ou un `type` de message, mettre à jour **les deux** fichiers (`popup.js`, `background.js`) et ce document.
+- Après modification du manifest ou du service worker, rappeler à l'utilisateur de recharger l'extension dans `chrome://extensions`.
+- Préférer `edit` pour les changements ciblés, `write` pour les nouveaux fichiers.
+- Ne pas supprimer les fichiers `tools/` : ils sont le seul mécanisme d'installation automatique.
