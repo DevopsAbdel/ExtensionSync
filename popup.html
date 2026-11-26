@@ -63,6 +63,16 @@
           </div>
           <button id="store-search-btn" class="btn-neon" type="button">Search</button>
         </div>
+
+        <!-- Recent searches (shown when the field is empty or focused) -->
+        <div id="store-history" class="store-history is-hidden" aria-label="Recent searches">
+          <div class="history-header">
+            <span>Recent searches</span>
+            <button id="store-history-clear" class="history-clear" type="button">Clear all</button>
+          </div>
+          <div id="store-history-list" class="history-list"></div>
+        </div>
+
         <p id="store-search-status" class="store-status" role="status" aria-live="polite"></p>
         <div id="store-search-loading" class="grid-loading is-hidden" role="status" aria-live="polite">
           <span class="spinner" aria-hidden="true"></span>

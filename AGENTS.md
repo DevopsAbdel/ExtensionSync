@@ -68,6 +68,8 @@ Clés définies dans `STORAGE_KEYS` (`background.js`) :
 | `extensionsync_store_proxy` | local | URL du proxy custom. **Vide/absent = relay public automatique.** |
 | `extensionsync_last_sync_at` | local | Timestamp du dernier refresh réussi. |
 | `extensionsync_version` | local | Version du schéma (1). |
+| `extensionsync_search_history` | local | `{ version: 1, entries: [{ query, ts }] }`, 50 max, dédupliqué, trié par dernière utilisation. |
+| `extensionsync_search_context` | local | `{ version: 1, query, filters: { sort, verified, users, category, rating }, selection: [ids], previewId, savedAt }`. |
 
 Autres clés internes :
 - `es_meta_<extensionId>` (local) : cache `{ author, rating, numRatings, users, updatedMs, category, categorySlug, verified, screenshots, permissions, optionalPermissions, hostPermissions, ts }`, TTL 24 h (`META_TTL_MS`). Les champs `screenshots`/`permissions` sont aussi disponibles directement dans les résultats de recherche (`node[5]`/`node[16]` et `node[18]` du payload `ds:1`) : le popup ne charge la page détail que pour la date de mise à jour et les médias manquants.
@@ -145,6 +147,13 @@ Tous passent par `chrome.runtime.sendMessage` et reçoivent `{ ok, ... }`.
 - `renderOverviewCharts()` affiche distribution des notes, verified/non-verified et top catégories ; `insight-users` cumule les utilisateurs.
 - `openCompareModal()` / `renderCompareTable()` construisent le tableau à partir de `state.storeSelection` (≥2). `exportSelectedStoreResults()` télécharge un JSON via ancre + blob URL.
 - Galerie : vignettes `=s275-w275-h175`, clic → lightbox avec l’URL CDN brute (pleine taille). Toujours garder `error` distinct de « zéro résultat ».
+
+### 6.4ter Persistance du contexte (popup ⇄ Open in Tab)
+- Les deux clés `extensionsync_search_history` / `extensionsync_search_context` sont des objets versionnés (`version: 1`) lus/écrits **directement par `popup.js`** dans `chrome.storage.local` : aucun nouveau message n'a été ajouté au service worker. Leurs noms sont néanmoins répertoriés dans `STORAGE_KEYS` (`background.js`) pour respecter la règle d'or.
+- `collectSearchContext()` snapshot la query, les 5 filtres (sort/verified/users/category/rating), la sélection et `previewId`. Sauvegarde **debounced 250 ms** sur chaque changement de filtre/sélection, et **synchrone (`await saveSearchContext()`)** avant `OPEN_IN_TAB` (la popup se ferme dès que l'onglet s'ouvre).
+- `restoreSearchContext()` s'exécute au `DOMContentLoaded` : restaure query + filtres + sélection, puis relance la recherche avec `{ keepContext: true, recordHistory: false }`. Le drapeau `keepContext` évite de réinitialiser les filtres/sélection ; `recordHistory: false` évite qu'un simple rechargement remonte l'entrée dans l'historique.
+- `normalizeHistory()` / `normalizeContext()` acceptent aussi les anciens formats (tableau brut, objet plat) et réécrivent au format v1 : migration future sans casser les données. Limite 50 entrées, déduplication insensible à la casse, tri par `ts` décroissant.
+- UI : `store-history` s'affiche quand le champ est vide **ou** focus ; `mousedown` empêche le `blur` d'avaler le clic ; un clic sur le terme relance la recherche, `✕` supprime l'entrée, « Clear all » vide l'historique.
 
 ### 6.5 Métadonnées
 `parseStoreMeta()` cherche `ds:0` sur la page détail : `author` (Offered by, puis `outer[10][7]`, puis manifest `item[18]`), `rating` (`item[3]`), `numRatings` (`item[4]`), `users` (`item[14]`), `updatedMs` (`outer[14][0]` en secondes, fallback texte « Updated »), `screenshots` (`outer[5]`), `permissions` (`JSON.parse(item[18])`), `category` (libellé DOM), `verified` (badge « Created by the owner… »). `getStoreMetas()` sert le cache puis fetch par lots de 3. Échec = champ `null`, jamais fatal.

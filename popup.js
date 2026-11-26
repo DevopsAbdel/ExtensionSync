@@ -16,6 +16,14 @@
 /** Built-in Web Store relay (same value as background.js DEFAULT_STORE_PROXY). */
 const DEFAULT_STORE_PROXY = 'https://r.jina.ai';
 
+/** UI-state keys mirrored from background.js STORAGE_KEYS (shared contract). */
+const STORAGE_KEYS = {
+  SEARCH_HISTORY: 'extensionsync_search_history',
+  SEARCH_CONTEXT: 'extensionsync_search_context'
+};
+const UI_STATE_VERSION = 1;
+const SEARCH_HISTORY_LIMIT = 50;
+
 const dom = {
   // Header
   syncStatus: document.getElementById('sync-status'),
@@ -52,6 +60,9 @@ const dom = {
   // Chrome Web Store online search
   storeSearchInput: document.getElementById('store-search-input'),
   storeSearchBtn: document.getElementById('store-search-btn'),
+  storeHistory: document.getElementById('store-history'),
+  storeHistoryList: document.getElementById('store-history-list'),
+  storeHistoryClear: document.getElementById('store-history-clear'),
   storeSearchStatus: document.getElementById('store-search-status'),
   storeSearchLoading: document.getElementById('store-search-loading'),
   storeFilterBar: document.getElementById('store-filter-bar'),
@@ -160,7 +171,8 @@ const state = {
   storeDetails: {},    // id -> lazily loaded detail (screenshots, permissions…)
   detailPending: new Set(), // ids whose detail fetch is in flight
   previewShots: [],    // full-size URLs of the current preview gallery
-  previewId: null      // id shown in the full-tab insights preview
+  previewId: null,     // id shown in the full-tab insights preview
+  searchHistory: []    // [{ query, ts }] loaded from chrome.storage.local
 };
 
 /* --------------------------------------------------------------------------
@@ -211,6 +223,208 @@ function showCallout(message, type = 'success', autoHide = true) {
 /** Sends a message to the background service worker and returns its response. */
 async function sendToBackground(message) {
   return chrome.runtime.sendMessage(message);
+}
+
+/* --------------------------------------------------------------------------
+ * UI STATE PERSISTENCE (chrome.storage.local)
+ *
+ * Two versioned records keep the popup → Open in Tab → reload flow lossless:
+ *   extensionsync_search_history : { version, entries: [{ query, ts }] }
+ *   extensionsync_search_context : { version, query, filters, selection, … }
+ * No service-worker message is involved: extension pages can read/write local
+ * storage directly. Key names are mirrored in background.js STORAGE_KEYS.
+ * ------------------------------------------------------------------------ */
+
+async function readUiState(key) {
+  try {
+    const bag = await chrome.storage.local.get(key);
+    return bag[key] ?? null;
+  } catch (err) {
+    console.warn('[ExtensionSync] local UI state read failed:', err);
+    return null;
+  }
+}
+
+async function writeUiState(key, value) {
+  try {
+    await chrome.storage.local.set({ [key]: value });
+  } catch (err) {
+    console.warn('[ExtensionSync] local UI state write failed:', err);
+  }
+}
+
+/** Accepts v1 records and legacy plain arrays, always returning v1 data. */
+function normalizeHistory(raw) {
+  const entries = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.entries) ? raw.entries : []);
+  const unique = new Map();
+  for (const entry of entries) {
+    const query = typeof entry === 'string'
+      ? entry.trim()
+      : (entry && typeof entry.query === 'string' ? entry.query.trim() : '');
+    if (!query) continue;
+    const key = query.toLowerCase();
+    const ts = entry && typeof entry === 'object' && Number.isFinite(entry.ts)
+      ? entry.ts : Date.now();
+    const previous = unique.get(key);
+    if (!previous || ts > previous.ts) unique.set(key, { query, ts });
+  }
+  return [...unique.values()]
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, SEARCH_HISTORY_LIMIT);
+}
+
+/** Accepts v1 context records and legacy flat objects, always returning v1. */
+function normalizeContext(raw) {
+  const filters = (raw && typeof raw.filters === 'object' && raw.filters) || {};
+  return {
+    version: UI_STATE_VERSION,
+    query: typeof raw?.query === 'string' ? raw.query : '',
+    filters: {
+      sort: typeof filters.sort === 'string' ? filters.sort : (raw?.storeSort || ''),
+      verified: filters.verified === true || raw?.storeVerified === true,
+      users: Number.isFinite(filters.users) ? filters.users : (Number(raw?.storeMinUsers) || 0),
+      category: typeof filters.category === 'string' ? filters.category : (raw?.storeCategory || ''),
+      rating: Number.isFinite(filters.rating) ? filters.rating : (Number(raw?.storeMinRating) || 0)
+    },
+    selection: Array.isArray(raw?.selection)
+      ? raw.selection.filter((id) => typeof id === 'string') : [],
+    previewId: typeof raw?.previewId === 'string' ? raw.previewId : null,
+    savedAt: Number.isFinite(raw?.savedAt) ? raw.savedAt : Date.now()
+  };
+}
+
+/** Snapshot of everything the user would miss when leaving the popup. */
+function collectSearchContext() {
+  return {
+    version: UI_STATE_VERSION,
+    query: dom.storeSearchInput.value.trim(),
+    filters: {
+      sort: state.storeSort,
+      verified: state.storeVerified,
+      users: state.storeMinUsers,
+      category: state.storeCategory,
+      rating: state.storeMinRating
+    },
+    selection: [...state.storeSelection],
+    previewId: state.previewId,
+    savedAt: Date.now()
+  };
+}
+
+let contextSaveTimer = null;
+
+/** Debounced auto-save for filter/selection changes. */
+function scheduleContextSave() {
+  clearTimeout(contextSaveTimer);
+  contextSaveTimer = setTimeout(() => {
+    contextSaveTimer = null;
+    saveSearchContext();
+  }, 250);
+}
+
+async function saveSearchContext() {
+  await writeUiState(STORAGE_KEYS.SEARCH_CONTEXT, collectSearchContext());
+}
+
+/** Loads, normalizes and (if needed) migrates the recent-search history. */
+async function loadSearchHistory() {
+  const raw = await readUiState(STORAGE_KEYS.SEARCH_HISTORY);
+  state.searchHistory = normalizeHistory(raw);
+  const normalized = { version: UI_STATE_VERSION, entries: state.searchHistory };
+  if (!raw || raw.version !== UI_STATE_VERSION ||
+      JSON.stringify(raw.entries) !== JSON.stringify(state.searchHistory)) {
+    await writeUiState(STORAGE_KEYS.SEARCH_HISTORY, normalized);
+  }
+  renderSearchHistory();
+}
+
+/** Renders the recent searches under the search field. */
+function renderSearchHistory() {
+  if (!dom.storeHistory) return;
+  dom.storeHistoryList.innerHTML = state.searchHistory.length
+    ? state.searchHistory.map((entry) => `
+        <span class="history-item">
+          <button type="button" class="history-term" data-history-query="${escapeHtml(entry.query)}"
+                  title="Search again: ${escapeHtml(entry.query)}">${escapeHtml(entry.query)}</button>
+          <button type="button" class="history-delete" data-history-delete="${escapeHtml(entry.query)}"
+                  title="Remove this search" aria-label="Remove ${escapeHtml(entry.query)}">✕</button>
+        </span>`).join('')
+    : '<p class="history-empty">No recent searches yet.</p>';
+  updateHistoryVisibility();
+}
+
+/** Recent searches show when the field is empty or has focus. */
+function updateHistoryVisibility() {
+  if (!dom.storeHistory) return;
+  const hasValue = dom.storeSearchInput.value.trim().length > 0;
+  const focused = document.activeElement === dom.storeSearchInput;
+  dom.storeHistory.classList.toggle('is-hidden', hasValue && !focused);
+}
+
+/** Records an executed query (deduplicated, newest first, bounded). */
+async function addSearchHistory(query) {
+  const q = String(query || '').trim();
+  if (!q) return;
+  state.searchHistory = normalizeHistory([
+    { query: q, ts: Date.now() },
+    ...state.searchHistory
+  ]);
+  await writeUiState(STORAGE_KEYS.SEARCH_HISTORY, {
+    version: UI_STATE_VERSION,
+    entries: state.searchHistory
+  });
+  renderSearchHistory();
+}
+
+async function deleteHistoryEntry(query) {
+  state.searchHistory = state.searchHistory.filter((e) => e.query !== query);
+  await writeUiState(STORAGE_KEYS.SEARCH_HISTORY, {
+    version: UI_STATE_VERSION,
+    entries: state.searchHistory
+  });
+  renderSearchHistory();
+}
+
+async function clearSearchHistory() {
+  state.searchHistory = [];
+  await writeUiState(STORAGE_KEYS.SEARCH_HISTORY, {
+    version: UI_STATE_VERSION,
+    entries: []
+  });
+  renderSearchHistory();
+}
+
+/** Rehydrates query, filters and selection saved by the popup or a prior tab. */
+async function restoreSearchContext() {
+  const raw = await readUiState(STORAGE_KEYS.SEARCH_CONTEXT);
+  if (!raw) return false;
+  const ctx = normalizeContext(raw);
+
+  dom.storeSearchInput.value = ctx.query;
+  state.storeSort = ctx.filters.sort;
+  state.storeVerified = ctx.filters.verified;
+  state.storeMinUsers = ctx.filters.users;
+  state.storeCategory = ctx.filters.category;
+  state.storeMinRating = ctx.filters.rating;
+  state.previewId = ctx.previewId;
+  state.storeSelection = new Set(ctx.selection);
+
+  dom.storeSort.value = ctx.filters.sort;
+  dom.storeVerified.checked = ctx.filters.verified;
+  dom.storeFilterUsers.value = String(ctx.filters.users);
+  dom.storeFilterRating.value = String(ctx.filters.rating);
+
+  updateHistoryVisibility();
+  if (!ctx.query) {
+    updateStoreSelectionUI();
+    return false;
+  }
+  // recordHistory:false keeps reloads from reordering the recent list.
+  await runStoreSearch(ctx.query, { keepContext: true, recordHistory: false });
+  // Category options are rebuilt from the freshly fetched results; applying
+  // the saved value BEFORE that rebuild would silently reset it to "All".
+  dom.storeFilterCategory.value = ctx.filters.category;
+  return true;
 }
 
 /** Detects the Chromium-based browser. */
@@ -1261,29 +1475,36 @@ function renderStoreSkeletons(count = 6) {
     </div>`).join('');
 }
 
-async function runStoreSearch(query) {
+async function runStoreSearch(query, options = {}) {
   const q = (query ?? '').trim();
+  const keepContext = options.keepContext === true;
   dom.storeResults.innerHTML = '';
   dom.storeSearchStatus.textContent = '';
   dom.storeSearchStatus.classList.remove('is-error');
   state.storeResults = [];
-  state.storeSelection.clear();
-  state.storeMinUsers = 0;
-  state.storeVerified = false;
-  state.storeCategory = '';
-  state.storeMinRating = 0;
-  state.storeSort = '';
   state.storeUpdatedMs = {};
   state.storeDetails = {};
   state.detailPending.clear();
   state.previewShots = [];
-  state.previewId = null;
-  dom.storeFilterUsers.value = '0';
-  dom.storeVerified.checked = false;
-  dom.storeFilterCategory.value = '';
-  dom.storeFilterRating.value = '0';
-  dom.storeSort.value = '';
+
+  // An explicit new search resets filters/selection; a restored search must
+  // keep them exactly as they were saved (Open in Tab / page reload).
+  if (!keepContext) {
+    state.storeSelection.clear();
+    state.storeMinUsers = 0;
+    state.storeVerified = false;
+    state.storeCategory = '';
+    state.storeMinRating = 0;
+    state.storeSort = '';
+    state.previewId = null;
+    dom.storeFilterUsers.value = '0';
+    dom.storeVerified.checked = false;
+    dom.storeFilterCategory.value = '';
+    dom.storeFilterRating.value = '0';
+    dom.storeSort.value = '';
+  }
   updateStoreSelectionUI();
+  updateHistoryVisibility();
 
   if (!q) { updateStoreSelectionUI(); return; }
 
@@ -1314,6 +1535,10 @@ async function runStoreSearch(query) {
     }
     state.storeResults = res.results;
     renderStoreResults();
+    // Restoring a saved context must not keep bumping the same history entry
+    // on every reload; only an explicit search counts as a new usage.
+    if (options.recordHistory !== false) addSearchHistory(q);
+    saveSearchContext();            // survives Open in Tab / reload
 
     // Bounded background enrichment for the first few cards: last-updated is
     // only on detail pages. Kept small so the public relay is not hammered.
@@ -1691,6 +1916,7 @@ dom.storeResults.addEventListener('change', (e) => {
     state.storeSelection.delete(id);
   }
   updateStoreSelectionUI();
+  scheduleContextSave();
 });
 
 dom.storeSelectAll.addEventListener('change', () => {
@@ -1702,26 +1928,31 @@ dom.storeSelectAll.addEventListener('change', () => {
     state.storeResults.forEach((r) => state.storeSelection.delete(r.id));
   }
   renderStoreResults();
+  scheduleContextSave();
 });
 
 dom.storeFilterUsers.addEventListener('change', () => {
   state.storeMinUsers = Number(dom.storeFilterUsers.value) || 0;
   renderStoreResults();
+  scheduleContextSave();
 });
 
 dom.storeVerified.addEventListener('change', () => {
   state.storeVerified = dom.storeVerified.checked;
   renderStoreResults();
+  scheduleContextSave();
 });
 
 dom.storeFilterCategory.addEventListener('change', () => {
   state.storeCategory = dom.storeFilterCategory.value;
   renderStoreResults();
+  scheduleContextSave();
 });
 
 dom.storeFilterRating.addEventListener('change', () => {
   state.storeMinRating = Number(dom.storeFilterRating.value) || 0;
   renderStoreResults();
+  scheduleContextSave();
 });
 
 dom.storeSort.addEventListener('change', async () => {
@@ -1732,6 +1963,7 @@ dom.storeSort.addEventListener('change', async () => {
     await fetchSearchUpdated();
   }
   renderStoreResults();
+  scheduleContextSave();
 });
 
 /* --- Selection utilities: clear, export, compare --- */
@@ -1741,6 +1973,7 @@ function clearStoreSelection() {
   if (!state.storeSelection.size) return;
   state.storeSelection.clear();
   renderStoreResults();
+  scheduleContextSave();
   showToast('Selection cleared.');
 }
 
@@ -2019,6 +2252,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // search results open while the user browses other tabs), then close the popup.
   if (dom.btnOpenTab) {
     dom.btnOpenTab.addEventListener('click', async () => {
+      // Save the live state BEFORE opening the tab: the popup may close as soon
+      // as the tab exists, so a debounced write would be lost.
+      clearTimeout(contextSaveTimer);
+      await saveSearchContext();
       try {
         await sendToBackground({ type: 'OPEN_IN_TAB' });
       } catch (err) {
@@ -2036,5 +2273,30 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Enter') runStoreSearch(dom.storeSearchInput.value);
   });
 
+  // Wire recent searches. They appear when the field is empty or focused;
+  // mousedown keeps focus inside the list so a click is never swallowed by blur.
+  dom.storeSearchInput.addEventListener('focus', updateHistoryVisibility);
+  dom.storeSearchInput.addEventListener('input', updateHistoryVisibility);
+  dom.storeSearchInput.addEventListener('blur', () => setTimeout(updateHistoryVisibility, 120));
+  if (dom.storeHistory) {
+    dom.storeHistory.addEventListener('mousedown', (e) => e.preventDefault());
+    dom.storeHistoryList.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-history-delete]');
+      if (del) {
+        deleteHistoryEntry(del.dataset.historyDelete);
+        return;
+      }
+      const term = e.target.closest('[data-history-query]');
+      if (!term) return;
+      const query = term.dataset.historyQuery;
+      dom.storeSearchInput.value = query;
+      runStoreSearch(query);
+    });
+    dom.storeHistoryClear.addEventListener('click', clearSearchHistory);
+  }
+
+  // Hydrate persisted UI state, then render the live extension grids.
+  loadSearchHistory();
+  restoreSearchContext();
   loadExtensions();           // render search & export grids
 });

@@ -30,7 +30,12 @@ const STORAGE_KEYS = {
   CUSTOM_ENDPOINT: 'extensionsync_endpoint',   // user webhook / REST URL (in chrome.storage.local)
   STORE_PROXY: 'extensionsync_store_proxy',    // optional CORS proxy for Web Store metadata (in chrome.storage.local)
   LAST_SYNC_AT: 'extensionsync_last_sync_at',  // epoch ms of last successful sync
-  VERSION: 'extensionsync_version'             // schema version for forward compatibility
+  VERSION: 'extensionsync_version',            // schema version for forward compatibility
+
+  // UI state owned by popup.js but part of the shared key contract. Both hold
+  // versioned objects so future migrations can be added without data loss.
+  SEARCH_HISTORY: 'extensionsync_search_history', // { version, entries: [{ query, ts }] }
+  SEARCH_CONTEXT: 'extensionsync_search_context'  // { version, query, filters, selection, previewId, savedAt }
 };
 
 // chrome.storage.sync hard caps: 8 KB per item, 100 KB total, 512 items max.

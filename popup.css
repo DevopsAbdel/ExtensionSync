@@ -2528,6 +2528,111 @@ body.is-full-tab #export-grid .toggle {
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 
+/* --- Recent searches --- */
+.store-history {
+  margin: -4px 0 var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  animation: fadeIn 0.16s var(--ease);
+}
+
+.store-history.is-hidden {
+  display: none;
+}
+
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.history-clear {
+  padding: 2px 6px;
+  border: 1px solid var(--border-elevated);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.history-clear:hover {
+  border-color: var(--neon-cyan);
+  color: var(--neon-cyan);
+}
+
+.history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.history-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.history-term {
+  max-width: 220px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-term:hover {
+  color: var(--neon-cyan);
+}
+
+.history-delete {
+  width: 20px;
+  height: 22px;
+  border: 0;
+  border-left: 1px solid var(--border-default);
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.history-delete:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--danger);
+}
+
+.history-empty {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.history-term:focus-visible,
+.history-clear:focus-visible,
+.history-delete:focus-visible {
+  outline: 2px solid var(--neon-cyan);
+  outline-offset: 1px;
+}
+
 /* Compact 400px popup: the dock wraps instead of overflowing the window. */
 @media (max-width: 520px) {
   .store-action-dock {
