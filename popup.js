@@ -760,6 +760,16 @@ function formatUpdated(ms) {
   return `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
 }
 
+/** Formats an epoch timestamp as a compact "Nov 2026" card metric. */
+function formatUpdatedMonth(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return null;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[date.getMonth()]} ${date.getFullYear()}`;
+}
+
 /**
  * Derives visual badges from Web Store data. Verified comes from the store
  * badge; Popular/New/Featured are transparent heuristics based on the same
@@ -784,7 +794,7 @@ function getExtensionBadges(item) {
   return badges;
 }
 
-/** Renders the badge row for a store extension. */
+/** Renders the badge row used by the richer preview panel. */
 function renderBadges(item) {
   const badges = getExtensionBadges(item);
   if (!badges.length) return '';
@@ -793,19 +803,61 @@ function renderBadges(item) {
   ).join('')}</div>`;
 }
 
-/** Renders the compact rating/users/updated strip used on result cards. */
-function renderCardStats(item) {
-  const parts = [];
-  if (typeof item.users === 'number') {
-    parts.push(`<span class="is-strong">${escapeHtml(formatUsers(item.users))} users</span>`);
+/**
+ * Card badges are a fixed, single row of the three most comparable signals.
+ * Business model is only shown when the store actually publishes it — never
+ * guessed from marketing copy.
+ */
+function getCardBadges(item) {
+  const badges = [];
+  if (item.verified) {
+    badges.push({ kind: 'verified', label: '✓ Verified', title: 'Publisher verified by Google' });
   }
-  if (typeof item.rating === 'number') {
-    parts.push(`<span>★ ${item.rating.toFixed(1)}</span>`);
+
+  const updatedMs = item.updatedMs ?? state.storeUpdatedMs[item.id] ?? null;
+  if (typeof updatedMs === 'number' && Date.now() - updatedMs < 90 * 24 * 3600 * 1000) {
+    badges.push({ kind: 'new', label: 'Recent', title: 'Updated in the last 90 days' });
   }
-  const updated = formatUpdated(item.updatedMs ?? state.storeUpdatedMs[item.id]);
-  if (updated) parts.push(`<span class="is-updated">${escapeHtml(updated)}</span>`);
-  if (!parts.length) return '';
-  return `<div class="store-card-stats">${parts.join(' · ')}</div>`;
+
+  const detail = state.storeDetails[item.id] || {};
+  const model = detail.businessModel ?? item.businessModel ?? null;
+  const modelLabels = {
+    free: 'Free', freemium: 'Freemium', premium: 'Premium', subscription: 'Paid subscription'
+  };
+  const modelLabel = modelLabels[model];
+  badges.push({
+    kind: modelLabel ? 'model' : 'unknown',
+    label: modelLabel || 'Unknown',
+    title: modelLabel
+      ? 'Business model published by the developer'
+      : 'Business model not published by the Chrome Web Store'
+  });
+  return badges;
+}
+
+/** Renders the fixed card badge row. */
+function renderCardBadges(item) {
+  return getCardBadges(item).map((b) =>
+    `<span class="ux-badge ux-badge--${b.kind}" title="${escapeHtml(b.title)}">${escapeHtml(b.label)}</span>`
+  ).join('');
+}
+
+/** Renders the compact horizontal metrics row used for fast scanning. */
+function renderCardMetrics(item) {
+  const rating = typeof item.rating === 'number'
+    ? `⭐ ${item.rating.toFixed(1)}${typeof item.numRatings === 'number' ? ` (${formatUsers(item.numRatings)})` : ''}`
+    : '⭐ —';
+  const users = typeof item.users === 'number'
+    ? `👥 ${formatUsers(item.users)} Users`
+    : '👥 —';
+  const updated = formatUpdatedMonth(item.updatedMs ?? state.storeUpdatedMs[item.id]) || '—';
+  return [
+    `<span>${escapeHtml(rating)}</span>`,
+    '<span class="metric-sep" aria-hidden="true">•</span>',
+    `<span>${escapeHtml(users)}</span>`,
+    '<span class="metric-sep" aria-hidden="true">•</span>',
+    `<span>📅 ${escapeHtml(updated)}</span>`
+  ].join('');
 }
 
 /** Renders the Web Store meta line (publisher · rating · users), if any. */
@@ -853,10 +905,10 @@ function updateCardDetail(id) {
   const card = dom.storeResults.querySelector(`.store-card[data-id="${CSS.escape(id)}"]`);
   const item = state.storeResults.find((r) => r.id === id);
   if (!card || !item) return;
-  const badges = card.querySelector('.card-badges');
-  const stats = card.querySelector('.card-stats');
-  if (badges) badges.innerHTML = renderBadges(item);
-  if (stats) stats.innerHTML = renderCardStats(item);
+  const badges = card.querySelector('.store-card-badges');
+  const metrics = card.querySelector('.store-card-metrics');
+  if (badges) badges.innerHTML = renderCardBadges(item);
+  if (metrics) metrics.innerHTML = renderCardMetrics(item);
 }
 
 function renderExtensionCard(ext) {
@@ -1996,8 +2048,7 @@ function renderStoreResults() {
     return;
   }
   dom.storeResults.innerHTML = results.map((r) => {
-    const meta = renderStoreMetaLine(r);
-    const desc = r.description ? escapeHtml(r.description) : '';
+    const desc = r.description ? escapeHtml(r.description) : 'No description available.';
     const isSel = state.storeSelection.has(r.id);
     const icon = r.icon
       ? `<img class="store-card-icon" src="${escapeHtml(r.icon)}" alt="" loading="lazy">`
@@ -2008,23 +2059,21 @@ function renderStoreResults() {
           <input type="checkbox" data-action="store-select" data-id="${escapeHtml(r.id)}" ${isSel ? 'checked' : ''}>
           <span class="sel-check-box"></span>
         </label>
-        <div class="store-card-link">
+        <header class="store-card-header">
           ${icon}
-          <div class="store-card-body">
-            <div class="store-card-title">
-              <span class="store-card-name">${escapeHtml(r.name)}</span>
-              ${r.verified ? '<span class="store-card-verified" title="Verified publisher">✓</span>' : ''}
-            </div>
-            <div class="card-badges">${renderBadges(r)}</div>
-            ${meta}
-            <div class="card-stats">${renderCardStats(r)}</div>
-            ${desc ? `<div class="store-card-desc">${desc}</div>` : ''}
-          </div>
-        </div>
-        <button class="store-open-btn" type="button" data-action="open-store" data-id="${escapeHtml(r.id)}"
-                title="Open Chrome Web Store" aria-label="Open ${escapeHtml(r.name)} in Chrome Web Store">
-          <span aria-hidden="true">↗</span> Store
-        </button>
+          <h3 class="store-card-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</h3>
+        </header>
+        <div class="store-card-badges">${renderCardBadges(r)}</div>
+        <div class="store-card-metrics">${renderCardMetrics(r)}</div>
+        <p class="store-card-desc">${desc}</p>
+        <footer class="store-card-actions">
+          <button class="store-preview-btn" type="button" data-action="preview" data-id="${escapeHtml(r.id)}"
+                  title="Preview ${escapeHtml(r.name)}">Preview</button>
+          <button class="store-open-btn" type="button" data-action="open-store" data-id="${escapeHtml(r.id)}"
+                  title="Open Chrome Web Store" aria-label="Open ${escapeHtml(r.name)} in Chrome Web Store">
+            <span aria-hidden="true">↗</span> Open Store
+          </button>
+        </footer>
       </article>`;
   }).join('');
   updateStoreSelectionUI();
@@ -2129,6 +2178,15 @@ function updateStoreSelectionUI() {
 }
 
 dom.storeResults.addEventListener('click', (e) => {
+  // Preview is an explicit inspection action; it never navigates.
+  const previewBtn = e.target.closest('[data-action="preview"]');
+  if (previewBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    setStoreSelected(previewBtn.dataset.id, true);
+    return;
+  }
+
   // Only the dedicated ↗ button navigates to the Chrome Web Store.
   const openBtn = e.target.closest('[data-action="open-store"]');
   if (openBtn) {

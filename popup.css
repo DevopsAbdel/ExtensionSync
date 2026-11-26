@@ -649,21 +649,6 @@ code {
   outline-offset: 1px;
 }
 
-.store-card-verified {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--neon-cyan, #00e5ff);
-  color: #001018;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-}
-
 .store-results {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -671,20 +656,26 @@ code {
   margin-top: var(--space-2);
 }
 
+/* Fixed card sections: header → badges → metrics → description → actions. */
 .store-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding: var(--space-3);
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  padding: var(--space-3);
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-start;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
 }
 
 .store-card .sel-check {
-  margin-top: 2px;
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  margin: 0;
+  z-index: 2;
 }
 
 .store-card.is-selected {
@@ -692,37 +683,124 @@ code {
   box-shadow: 0 0 12px -3px var(--neon-cyan-dim), inset 0 0 0 1px var(--neon-cyan-dim);
 }
 
-.store-card-link {
-  flex: 1;
-  min-width: 0;
+.store-card-header {
   display: flex;
-  gap: var(--space-3);
-  align-items: flex-start;
-  color: inherit;
-  text-decoration: none;
-  padding-bottom: 18px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 18px 0;
+  text-align: center;
 }
 
-/* Dedicated external navigation button — never triggered by card clicks. */
-.store-open-btn {
-  position: absolute;
-  right: var(--space-3);
-  bottom: var(--space-3);
-  z-index: 2;
-  min-height: 24px;
+.store-card-icon {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  border-radius: 16px;
+  object-fit: cover;
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.04));
+  box-shadow: 0 8px 20px -12px rgba(0, 0, 0, 0.9);
+}
+
+.store-card-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.6em;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-align: center;
+  word-break: break-word;
+}
+
+.store-card-badges {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 18px;
+  overflow: hidden;
+}
+
+.store-card-badges .ux-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.store-card-metrics {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 16px;
+  font-size: 9px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.store-card-metrics .metric-sep {
+  color: var(--text-faint);
+}
+
+.store-card-desc {
+  margin: 0;
+  min-height: 2.7em;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.store-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-default);
+}
+
+.store-card-actions button {
+  min-width: 0;
+  min-height: 30px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 2px 7px;
-  border: 1px solid var(--border-default);
-  border-radius: 7px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-elevated);
+  border-radius: 8px;
   background: var(--bg-elevated);
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.1;
   cursor: pointer;
   transition: color var(--transition-fast), border-color var(--transition-fast),
     box-shadow var(--transition-fast);
+}
+
+.store-preview-btn:hover {
+  border-color: var(--border-violet);
+  color: var(--neon-violet);
 }
 
 .store-open-btn:hover {
@@ -731,7 +809,7 @@ code {
   box-shadow: 0 0 10px -3px var(--neon-cyan);
 }
 
-.store-open-btn:focus-visible {
+.store-card-actions button:focus-visible {
   outline: 2px solid var(--neon-cyan);
   outline-offset: 1px;
 }
@@ -746,58 +824,6 @@ code {
   outline: none;
   border-color: var(--neon-cyan);
   box-shadow: 0 0 0 2px var(--neon-cyan-dim);
-}
-
-.store-card-icon {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  border-radius: 10px;
-  object-fit: cover;
-  background: var(--bg-elevated, rgba(255, 255, 255, 0.04));
-}
-
-.store-card-body {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.store-card-title {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.store-card-name {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-primary);
-  line-height: 1.25;
-  word-break: break-word;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.store-card .ext-store {
-  margin-top: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  align-items: center;
-}
-
-.store-card-desc {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .store-card-empty {
@@ -1772,54 +1798,33 @@ body.is-full-tab #store-results {
 }
 
 body.is-full-tab .store-card {
-  position: relative;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-3);
   padding: var(--space-4);
   border-radius: 14px;
   background: linear-gradient(165deg, rgba(255, 255, 255, 0.025), transparent 55%), var(--bg-surface);
 }
 
 body.is-full-tab .store-card .sel-check {
-  position: absolute;
   top: var(--space-3);
-  right: var(--space-3);
-  margin: 0;
-  z-index: 2;
-}
-
-body.is-full-tab .store-card-link {
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: var(--space-3);
-  width: 100%;
+  left: var(--space-3);
 }
 
 body.is-full-tab .store-card-icon {
-  width: var(--store-icon-size, 112px);
-  height: var(--store-icon-size, 112px);
+  width: var(--store-icon-size, 88px);
+  height: var(--store-icon-size, 88px);
   flex: 0 0 auto;
-  border-radius: 22px;
-  box-shadow: 0 8px 22px -10px rgba(0, 0, 0, 0.9);
+  border-radius: 20px;
 }
 
 body.is-full-tab .store-card-name {
   font-size: 15px;
-  line-height: 1.3;
 }
 
-body.is-full-tab .store-card .ext-store {
-  justify-content: center;
-  gap: 4px 10px;
-  font-size: 12px;
+body.is-full-tab .store-card-metrics {
+  font-size: 10px;
 }
 
 body.is-full-tab .store-card-desc {
-  -webkit-line-clamp: 3;
   font-size: 12px;
-  text-align: center;
 }
 
 /* --- Right rail: preview first, statistics behind the second tab --- */
@@ -2309,34 +2314,20 @@ body.drawer-open {
   color: var(--success);
 }
 
-.ux-badge--featured {
+.ux-badge--featured,
+.ux-badge--model {
   border-color: var(--border-violet);
   background: var(--neon-violet-dim);
   color: var(--neon-violet);
 }
 
-/* --- Richer result cards --- */
-.store-card-stats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3px 9px;
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-.store-card-stats .is-strong {
-  color: var(--neon-cyan);
-}
-
-.store-card-stats .is-updated {
+.ux-badge--unknown {
+  border-color: var(--border-elevated);
+  background: var(--bg-inset);
   color: var(--text-faint);
 }
 
-.store-card .badge-row {
-  margin-bottom: 2px;
-}
-
+/* --- Richer result cards --- */
 .store-card {
   animation: cardIn 0.24s var(--ease) both;
 }
@@ -2346,7 +2337,6 @@ body.drawer-open {
   box-shadow: 0 12px 30px -18px rgba(0, 0, 0, 0.95), 0 0 0 1px var(--neon-cyan-dim);
 }
 
-.store-card-link:focus-visible,
 .store-card .sel-check input:focus-visible + .sel-check-box {
   outline: 2px solid var(--neon-cyan);
   outline-offset: 2px;
