@@ -243,7 +243,14 @@
 
                 <div id="preview-permissions" class="preview-permissions is-hidden"></div>
                 <div id="preview-id" class="preview-id"></div>
-                <a id="preview-link" class="btn-outline preview-link" href="#" target="_blank" rel="noopener">Open in Web Store</a>
+                <div class="preview-actions" role="group" aria-label="Preview actions">
+                  <button id="preview-open-store-btn" class="btn-neon btn-sm preview-open-store" type="button">
+                    <span aria-hidden="true">↗</span> Open Chrome Web Store
+                  </button>
+                  <button id="preview-select-btn" class="btn-outline btn-sm" type="button" aria-pressed="false">Select</button>
+                  <button id="preview-compare-btn" class="btn-outline btn-sm" type="button">Compare</button>
+                  <button id="preview-copy-btn" class="btn-outline btn-sm" type="button">Copy Store URL</button>
+                </div>
               </article>
             </section>
 

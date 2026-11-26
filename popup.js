@@ -142,7 +142,10 @@ const dom = {
   previewGalleryHint: document.getElementById('preview-gallery-hint'),
   previewBadges: document.getElementById('preview-badges'),
   previewId: document.getElementById('preview-id'),
-  previewLink: document.getElementById('preview-link'),
+  previewOpenStoreBtn: document.getElementById('preview-open-store-btn'),
+  previewSelectBtn: document.getElementById('preview-select-btn'),
+  previewCompareBtn: document.getElementById('preview-compare-btn'),
+  previewCopyBtn: document.getElementById('preview-copy-btn'),
 
   // Persistent view: open the full UI in its own tab
   btnOpenTab: document.getElementById('btn-open-tab'),
@@ -1932,7 +1935,11 @@ function renderInsights() {
     ? `${formatUsers(item.users)} users` : 'Users —';
   dom.previewDesc.textContent = item.description || 'No description available.';
   dom.previewId.textContent = item.id;
-  dom.previewLink.href = `https://chromewebstore.google.com/detail/${item.id}`;
+  if (dom.previewSelectBtn) {
+    const selected = state.storeSelection.has(item.id);
+    dom.previewSelectBtn.textContent = selected ? 'Deselect' : 'Select';
+    dom.previewSelectBtn.setAttribute('aria-pressed', String(selected));
+  }
   renderPreviewExtras(item);
   renderDevInsights(item);
 
@@ -2001,8 +2008,7 @@ function renderStoreResults() {
           <input type="checkbox" data-action="store-select" data-id="${escapeHtml(r.id)}" ${isSel ? 'checked' : ''}>
           <span class="sel-check-box"></span>
         </label>
-        <a class="store-card-link" href="${escapeHtml(`https://chromewebstore.google.com/detail/${r.id}`)}"
-           data-open-store="${escapeHtml(`https://chromewebstore.google.com/detail/${r.id}`)}">
+        <div class="store-card-link">
           ${icon}
           <div class="store-card-body">
             <div class="store-card-title">
@@ -2014,10 +2020,69 @@ function renderStoreResults() {
             <div class="card-stats">${renderCardStats(r)}</div>
             ${desc ? `<div class="store-card-desc">${desc}</div>` : ''}
           </div>
-        </a>
+        </div>
+        <button class="store-open-btn" type="button" data-action="open-store" data-id="${escapeHtml(r.id)}"
+                title="Open Chrome Web Store" aria-label="Open ${escapeHtml(r.name)} in Chrome Web Store">
+          <span aria-hidden="true">↗</span> Store
+        </button>
       </article>`;
   }).join('');
   updateStoreSelectionUI();
+}
+
+/** Returns the canonical Chrome Web Store URL for an extension id. */
+function storeUrlForId(id) {
+  return id ? `https://chromewebstore.google.com/detail/${id}` : '';
+}
+
+/** Opens the store page in an explicit new tab. Never called on card click. */
+function openStorePage(id) {
+  const url = storeUrlForId(id);
+  if (!url) return;
+  chrome.tabs.create({ url, active: true }).catch((err) => {
+    console.error('[ExtensionSync] failed to open store page:', err);
+  });
+}
+
+/** Copies the store URL without guessing or rewriting the id. */
+async function copyStoreUrl(id) {
+  const url = storeUrlForId(id);
+  if (!url) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const field = document.createElement('textarea');
+      field.value = url;
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.appendChild(field);
+      field.select();
+      const copied = document.execCommand('copy');
+      field.remove();
+      if (!copied) throw new Error('copy unavailable');
+    }
+    showToast('Chrome Web Store URL copied.');
+  } catch {
+    showToast('Could not copy the store URL.', 'error');
+  }
+}
+
+/** Selects (or deselects) a store result and keeps the UI in sync. */
+function setStoreSelected(id, checked) {
+  if (!id) return;
+  if (checked) {
+    state.storeSelection.add(id);
+    state.previewId = id;
+    activateInsightsTab('preview');
+    // Card clicks are explicit inspection: load the full detail payload even
+    // when the search row already contains screenshots and permissions.
+    ensureStoreDetail(id);
+  } else {
+    state.storeSelection.delete(id);
+  }
+  updateStoreSelectionUI();
+  scheduleContextSave();
 }
 
 /**
@@ -2064,34 +2129,31 @@ function updateStoreSelectionUI() {
 }
 
 dom.storeResults.addEventListener('click', (e) => {
-  // Left-click on a card opens the store page silently in a background tab,
-  // keeping the popup on the search page. Modified/middle clicks keep the
-  // browser's default open-in-new-tab behavior.
-  if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
-  const link = e.target.closest('a.store-card-link');
-  if (!link) return;
-  const card = link.closest('.store-card');
-  if (card) {
-    state.previewId = card.dataset.id;
-    activateInsightsTab('preview');
-    renderInsights();
+  // Only the dedicated ↗ button navigates to the Chrome Web Store.
+  const openBtn = e.target.closest('[data-action="open-store"]');
+  if (openBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    openStorePage(openBtn.dataset.id);
+    return;
   }
-  e.preventDefault();
-  const url = link.dataset.openStore || link.href;
-  chrome.tabs.create({ url, active: false }).catch((err) => {
-    console.error('[ExtensionSync] failed to open store page:', err);
-  });
+
+  // The checkbox label owns its own change event; do not toggle twice.
+  if (e.target.closest('.sel-check')) return;
+
+  const card = e.target.closest('.store-card');
+  if (!card) return;
+  if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
+  setStoreSelected(card.dataset.id, true);
 });
 
-// Keyboard activation on a focused card: Enter opens the store page, Space
-// toggles selection (matching the visible checkbox).
+// Keyboard activation: Enter inspects the card, Space toggles selection.
 dom.storeResults.addEventListener('keydown', (e) => {
   const card = e.target.closest('.store-card');
   if (!card || e.target !== card) return;
   if (e.key === 'Enter') {
     e.preventDefault();
-    const link = card.querySelector('a.store-card-link');
-    if (link) chrome.tabs.create({ url: link.dataset.openStore || link.href, active: false });
+    setStoreSelected(card.dataset.id, true);
   } else if (e.key === ' ') {
     e.preventDefault();
     const cb = card.querySelector('input[data-action="store-select"]');
@@ -2120,16 +2182,7 @@ dom.storeResults.addEventListener('focusin', (e) => {
 dom.storeResults.addEventListener('change', (e) => {
   const cb = e.target.closest('input[data-action="store-select"]');
   if (!cb) return;
-  const id = cb.dataset.id;
-  if (cb.checked) {
-    state.storeSelection.add(id);
-    state.previewId = id;
-    activateInsightsTab('preview');
-  } else {
-    state.storeSelection.delete(id);
-  }
-  updateStoreSelectionUI();
-  scheduleContextSave();
+  setStoreSelected(cb.dataset.id, cb.checked);
 });
 
 dom.storeSelectAll.addEventListener('change', () => {
@@ -2292,6 +2345,30 @@ function closeLightbox() {
 
 dom.compareStoreBtn.addEventListener('click', openCompareModal);
 dom.dockCompareBtn.addEventListener('click', openCompareModal);
+
+if (dom.previewOpenStoreBtn) {
+  dom.previewOpenStoreBtn.addEventListener('click', () => openStorePage(state.previewId));
+}
+if (dom.previewSelectBtn) {
+  dom.previewSelectBtn.addEventListener('click', () => {
+    if (!state.previewId) return;
+    setStoreSelected(state.previewId, !state.storeSelection.has(state.previewId));
+  });
+}
+if (dom.previewCompareBtn) {
+  dom.previewCompareBtn.addEventListener('click', async () => {
+    if (!state.previewId) return;
+    setStoreSelected(state.previewId, true);
+    if (state.storeSelection.size < 2) {
+      showToast('Select at least two extensions to compare.', 'error');
+      return;
+    }
+    await openCompareModal();
+  });
+}
+if (dom.previewCopyBtn) {
+  dom.previewCopyBtn.addEventListener('click', () => copyStoreUrl(state.previewId));
+}
 dom.dockExportBtn.addEventListener('click', exportSelectedStoreResults);
 dom.dockClearBtn.addEventListener('click', clearStoreSelection);
 dom.dockInstallBtn.addEventListener('click', installSelectedStoreResults);

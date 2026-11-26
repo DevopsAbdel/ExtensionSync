@@ -672,6 +672,7 @@ code {
 }
 
 .store-card {
+  position: relative;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -699,6 +700,40 @@ code {
   align-items: flex-start;
   color: inherit;
   text-decoration: none;
+  padding-bottom: 18px;
+}
+
+/* Dedicated external navigation button — never triggered by card clicks. */
+.store-open-btn {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 2;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.store-open-btn:hover {
+  border-color: var(--border-cyan);
+  color: var(--neon-cyan);
+  box-shadow: 0 0 10px -3px var(--neon-cyan);
+}
+
+.store-open-btn:focus-visible {
+  outline: 2px solid var(--neon-cyan);
+  outline-offset: 1px;
 }
 
 .store-card:hover {
@@ -1944,9 +1979,22 @@ body.is-full-tab .insights-stats {
   overflow-wrap: anywhere;
 }
 
-.preview-link {
-  align-self: flex-start;
-  text-decoration: none;
+/* Explicit preview actions — navigation is never implicit. */
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--space-3);
+}
+
+.preview-actions .btn-neon,
+.preview-actions .btn-outline {
+  flex: 0 0 auto;
+}
+
+.preview-open-store {
+  flex: 1 1 100% !important;
+  text-align: center;
 }
 
 /* --- Export tab: same responsive card treatment --- */
