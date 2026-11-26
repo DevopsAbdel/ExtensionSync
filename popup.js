@@ -13,6 +13,9 @@
 /* --------------------------------------------------------------------------
  * DOM REFERENCES
  * ------------------------------------------------------------------------ */
+/** Built-in Web Store relay (same value as background.js DEFAULT_STORE_PROXY). */
+const DEFAULT_STORE_PROXY = 'https://r.jina.ai';
+
 const dom = {
   // Header
   syncStatus: document.getElementById('sync-status'),
@@ -997,10 +1000,14 @@ async function loadConfigView() {
     dom.endpointInput.value = res.endpoint || '';
   }
 
-  // Web Store CORS proxy URL.
+  // Web Store CORS proxy URL (empty = automatic public relay).
   const sres = await sendToBackground({ type: 'GET_STORE_PROXY' });
   if (sres?.ok) {
-    dom.storeProxyInput.value = sres.proxy || '';
+    dom.storeProxyInput.value = sres.isDefault ? '' : (sres.proxy || '');
+    dom.storeProxyStatus.textContent = sres.isDefault
+      ? 'Automatic proxy active — no setup needed on a new PC.'
+      : 'Custom proxy active.';
+    dom.storeProxyStatus.className = 'endpoint-status is-success';
   }
 }
 
@@ -1072,11 +1079,12 @@ async function saveStoreProxy() {
     return;
   }
 
-  const res = await sendToBackground({ type: 'SET_STORE_PROXY', url });
+  const isAuto = !url || url.replace(/\/+$/, '').toLowerCase() === DEFAULT_STORE_PROXY;
+  const res = await sendToBackground({ type: 'SET_STORE_PROXY', url: isAuto ? '' : url });
   if (res?.ok) {
-    dom.storeProxyStatus.textContent = url
-      ? 'Proxy saved. Reload extensions to fetch publisher & ratings.'
-      : 'Proxy cleared. Store metadata disabled.';
+    dom.storeProxyStatus.textContent = isAuto
+      ? 'Automatic proxy restored. Works on any new PC without setup.'
+      : 'Custom proxy saved. Reload extensions to fetch publisher & ratings.';
     dom.storeProxyStatus.className = 'endpoint-status is-success';
     loadExtensions();
   } else {
@@ -1126,6 +1134,12 @@ async function runStoreSearch(query) {
     if (res.configured === false) {
       dom.storeSearchStatus.textContent =
         'Store search is disabled. Set a Web Store proxy in Settings → Web Store Proxy.';
+      dom.storeSearchStatus.classList.add('is-error');
+      return;
+    }
+    if (res.error) {
+      dom.storeSearchStatus.textContent =
+        `Store search is temporarily unavailable (${res.error}). Try again in a moment.`;
       dom.storeSearchStatus.classList.add('is-error');
       return;
     }

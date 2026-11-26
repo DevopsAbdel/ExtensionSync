@@ -10,6 +10,7 @@ A premium, enterprise-grade **Manifest V3** browser extension for Chromium-based
 - **Secure Import Wizard** — Parse uploaded backup JSON files into an interactive checklist dashboard. A primary neon "Initialize Sync Launch" button sequentially opens the Chrome Web Store installation pages in targeted browser tabs (MV3-safe, since silent background installation is blocked).
 - **Cross-Account Cloud Sync** — Serialized payloads are saved to `chrome.storage.sync` and automatically propagate to every browser signed into your account.
 - **Custom Endpoint Sync** — Power users can hook up an external database webhook or custom REST API URL; payloads are POSTed as JSON on every refresh.
+- **Automatic Web Store Search** — A public CORS relay (`https://r.jina.ai`) is built in, so Search works immediately on a fresh browser profile/new PC. No proxy setup is required; a custom proxy can still be entered in Settings.
 
 ## Structure
 
@@ -45,6 +46,10 @@ Premium **neon cyber-dark** theme:
 3. **Sync** — the Sync tab shows last-sync time with a **Force Sync** button, plus a custom endpoint field for webhook/REST integration.
 
 > Note: `chrome.storage.sync` is capped at ~100 KB; the compact JSON is truncated to fit for very large extension sets.
+
+### Web Store proxy
+
+Web Store pages block direct cross-origin reads, so search/metadata go through a CORS relay. By default ExtensionSync uses the public `https://r.jina.ai` relay (raw HTML mode) — this setting lives in `chrome.storage.local`, which is **not** synced to new devices, so having a built-in default avoids manual setup on every new PC. Leave the Settings field empty to use it, or enter your own HTTPS proxy / `http://localhost:8123` (see `tools/cors-proxy-node.js` and `tools/cors-proxy-worker.js`).
 
 ## License
 

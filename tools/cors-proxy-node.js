@@ -8,9 +8,11 @@
  *     node cors-proxy-node.js [port]
  *
  * Then point ExtensionSync → Settings → "Web Store Proxy" at:
- *     http://localhost:8123/cors?url=
+ *     http://localhost:8123/cors
  * (or the corresponding public URL if you expose it). Chrome's Web Store is
- * HTTPS, so an HTTP localhost proxy is fine for local use.
+ * HTTPS, so an HTTP localhost proxy is fine for local use. ExtensionSync
+ * appends the `url` query parameter itself; a trailing "?url=" is also
+ * accepted and normalized away.
  *
  * Accepted targets are Chrome Web Store detail pages (/detail/<id>) and
  * search pages (/search/<query>) — the two page types ExtensionSync reads.

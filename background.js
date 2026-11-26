@@ -39,6 +39,20 @@ const SYNC_ITEM_BUDGET = 7000; // conservative bytes-per-chunk (we leave headroo
 const SCHEMA_VERSION = 1;
 
 /**
+ * Public CORS relay used automatically when no custom proxy is configured.
+ * It fetches the Chrome Web Store server-side, so Web Store search works on a
+ * brand-new PC/profile with zero manual setup (chrome.storage.local is NOT
+ * synced across devices). Only Chrome Web Store URLs are ever requested.
+ * Users can override this with their own proxy in Settings.
+ */
+const DEFAULT_STORE_PROXY = 'https://r.jina.ai';
+
+/** True when the configured proxy is the built-in public relay. */
+function isDefaultRelay(proxy) {
+  return String(proxy || '').trim().replace(/\/+$/, '').toLowerCase() === DEFAULT_STORE_PROXY;
+}
+
+/**
  * Constructs the canonical Chrome Web Store detail URL for a given extension.
  * We intentionally pass the ID even without a name slug — Chrome's store
  * redirects `/detail/-/{id}` to the correct listing, so we never need to
@@ -59,6 +73,49 @@ function isValidProxyUrl(url) {
   if (/^https:\/\//i.test(url)) return true;
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(url)) return true;
   return false;
+}
+
+/**
+ * Builds the proxy fetch URL for a target. The `url` query parameter is always
+ * appended here, so a proxy setting like "http://localhost:8123/cors" is
+ * expected. A trailing "?url=" / "url=" (the form printed in the tools'
+ * docs) is tolerated and stripped to avoid a duplicated, empty `url` param —
+ * searchParams.get('url') would return that empty first value and the proxy
+ * would answer 400, surfacing as "no extensions found".
+ */
+function buildProxyFetchUrl(proxy, target) {
+  const clean = String(proxy || '').trim();
+  // The built-in relay takes the target as a path segment, e.g.
+  // https://r.jina.ai/https%3A%2F%2Fchromewebstore.google.com%2Fsearch%2Ffoo
+  if (isDefaultRelay(clean)) {
+    return `${clean.replace(/\/+$/, '')}/${encodeURIComponent(target)}`;
+  }
+  let base = clean.replace(/[?&]url=$/i, '');
+  if (base.endsWith('?')) base = base.slice(0, -1);
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}url=${encodeURIComponent(target)}`;
+}
+
+/**
+ * The built-in relay returns Markdown by default; ask it for the raw HTML that
+ * the store parsers expect. Custom proxies keep the plain GET contract.
+ */
+function proxyFetchHeaders(proxy) {
+  return isDefaultRelay(proxy) ? { 'X-Return-Format': 'html' } : {};
+}
+
+/**
+ * Resolves the active proxy: a user override if valid, otherwise the built-in
+ * public relay. Never returns empty — Web Store search is automatic by design.
+ */
+async function resolveStoreProxy() {
+  const { [STORAGE_KEYS.STORE_PROXY]: configured = '' } =
+    await chrome.storage.local.get(STORAGE_KEYS.STORE_PROXY);
+  const url = typeof configured === 'string' ? configured.trim() : '';
+  if (url && isValidProxyUrl(url) && !isDefaultRelay(url)) {
+    return { proxy: url, isDefault: false };
+  }
+  return { proxy: DEFAULT_STORE_PROXY, isDefault: true };
 }
 
 /**
@@ -463,20 +520,20 @@ function parseStoreMeta(html, id) {
  * configured, metadata is silently skipped (never fatal).
  */
 async function fetchStoreMeta(id) {
-  const { [STORAGE_KEYS.STORE_PROXY]: proxy = '' } =
-    await chrome.storage.local.get(STORAGE_KEYS.STORE_PROXY);
-  if (!proxy || !isValidProxyUrl(proxy)) return null;
+  const { proxy } = await resolveStoreProxy();
 
   const cwsUrl = buildWebStoreUrl(id);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), META_FETCH_TIMEOUT);
   try {
     // Proxy contract: it fetches the CWS detail page server-side and responds
-    // with the page HTML and `Access-Control-Allow-Origin: *`. The target is
-    // passed as the `url` query parameter (common CORS-proxy convention).
-    const sep = proxy.includes('?') ? '&' : '?';
-    const url = `${proxy}${sep}url=${encodeURIComponent(cwsUrl)}`;
-    const response = await fetch(url, { signal: controller.signal });
+    // with the page HTML. The target is either a path segment (built-in relay)
+    // or the `url` query parameter (custom CORS proxies).
+    const url = buildProxyFetchUrl(proxy, cwsUrl);
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: proxyFetchHeaders(proxy)
+    });
     if (!response.ok) return null;
     const html = await response.text();
     return parseStoreMeta(html, id);
@@ -640,27 +697,33 @@ function parseStoreSearch(html) {
 }
 
 /**
- * Searches the Chrome Web Store via the configured CORS proxy. Returns null
- * when no proxy is configured, otherwise an array of extension summaries
- * (possibly empty on failure).
+ * Searches the Chrome Web Store via the active CORS proxy (the built-in public
+ * relay by default). Always resolves; `error` distinguishes a relay/network
+ * failure from a genuine zero-result search so the popup can show the right
+ * message instead of "No extensions found".
  */
 async function searchWebStore(query) {
-  const { [STORAGE_KEYS.STORE_PROXY]: proxy = '' } =
-    await chrome.storage.local.get(STORAGE_KEYS.STORE_PROXY);
-  if (!proxy || !isValidProxyUrl(proxy)) return null;
+  const { proxy } = await resolveStoreProxy();
 
   const target = `https://chromewebstore.google.com/search/${encodeURIComponent(query)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), META_FETCH_TIMEOUT);
   try {
-    const sep = proxy.includes('?') ? '&' : '?';
-    const url = `${proxy}${sep}url=${encodeURIComponent(target)}`;
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return [];
+    const url = buildProxyFetchUrl(proxy, target);
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: proxyFetchHeaders(proxy)
+    });
+    if (!response.ok) {
+      return { results: [], error: `Proxy returned ${response.status}` };
+    }
     const html = await response.text();
-    return parseStoreSearch(html);
-  } catch {
-    return [];
+    return { results: parseStoreSearch(html), error: null };
+  } catch (error) {
+    return {
+      results: [],
+      error: error?.name === 'AbortError' ? 'Proxy timed out' : 'Proxy unreachable'
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -809,18 +872,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Search the Chrome Web Store online through the configured CORS proxy.
       void (async () => {
         const query = typeof message.query === 'string' ? message.query.trim() : '';
-        if (!query) { sendResponse({ ok: true, configured: true, results: [] }); return; }
-        const results = await searchWebStore(query);
-        sendResponse({ ok: true, configured: results !== null, results: results || [] });
+        if (!query) {
+          sendResponse({ ok: true, configured: true, results: [], error: null });
+          return;
+        }
+        const { results, error } = await searchWebStore(query);
+        sendResponse({ ok: true, configured: true, results, error });
       })();
       return true;
     }
 
     case 'SET_STORE_PROXY': {
-      // Persist the user's CORS proxy URL for Web Store metadata fetching.
+      // Persist a custom CORS proxy URL. Empty (or the built-in relay URL)
+      // clears the override so the automatic public proxy is used again.
       void (async () => {
         const url = typeof message.url === 'string' ? message.url.trim() : '';
-        await chrome.storage.local.set({ [STORAGE_KEYS.STORE_PROXY]: url });
+        if (!url || isDefaultRelay(url)) {
+          await chrome.storage.local.remove(STORAGE_KEYS.STORE_PROXY);
+        } else {
+          await chrome.storage.local.set({ [STORAGE_KEYS.STORE_PROXY]: url });
+        }
         // A changed proxy invalidates any previously cached store metadata.
         await chrome.storage.local.remove(
           await chrome.storage.local.get(null)
@@ -833,9 +904,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case 'GET_STORE_PROXY': {
       void (async () => {
-        const { [STORAGE_KEYS.STORE_PROXY]: proxy = '' } =
-          await chrome.storage.local.get(STORAGE_KEYS.STORE_PROXY);
-        sendResponse({ ok: true, proxy });
+        const { proxy, isDefault } = await resolveStoreProxy();
+        sendResponse({
+          ok: true,
+          // `proxy` stays empty for the automatic relay so callers that only
+          // care about a user-configured proxy keep their old behavior.
+          proxy: isDefault ? '' : proxy,
+          activeProxy: proxy,
+          isDefault
+        });
       })();
       return true;
     }

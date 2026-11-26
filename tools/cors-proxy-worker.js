@@ -20,7 +20,7 @@
  *   1. wrangler deploy  (or paste this file into a new Cloudflare Worker)
  *   2. The resulting URL looks like:  https://<name>.<account>.workers.dev
  *   3. In ExtensionSync → Settings → "Web Store Proxy", enter:
- *        https://<name>.<account>.workers.dev/cors?url=
+ *        https://<name>.<account>.workers.dev/cors
  *
  * Security: only allow the Chromium Web Store origin and limit requested size
  * so this proxy cannot be abused as a generic scraping relay.

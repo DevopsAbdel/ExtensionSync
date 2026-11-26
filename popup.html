@@ -281,22 +281,22 @@
 
       <div class="settings-group">
         <h2 class="panel-title">Web Store Proxy (metadata)</h2>
-        <p class="panel-subtitle">To show publisher &amp; ratings, the Chrome Web Store must be fetched through a CORS proxy (its own pages block direct access). Leave empty to disable this feature.</p>
+        <p class="panel-subtitle">The Chrome Web Store blocks direct fetches, so its pages go through a CORS proxy. A public proxy is active automatically — no setup needed on a new PC.</p>
 
         <div class="endpoint-form">
-          <label for="store-proxy-input" class="sr-only">Store proxy URL</label>
+          <label for="store-proxy-input" class="sr-only">Custom store proxy URL</label>
           <input
             type="url"
             id="store-proxy-input"
             class="neon-input neon-underline"
-            placeholder="http://localhost:8123"
+            placeholder="Leave empty for automatic proxy"
             autocomplete="off"
             spellcheck="false"
           >
           <button id="save-store-proxy-btn" class="btn-outline" type="button">Save</button>
         </div>
         <p class="settings-hint">
-          Default: <code>http://localhost:8123</code> (run <code>node tools/cors-proxy-node.js 8123</code>). For a public proxy, use HTTPS.
+          Automatic: <code>https://r.jina.ai</code>. Leave empty to use it, or enter your own HTTPS proxy (e.g. <code>http://localhost:8123</code> with <code>node tools/cors-proxy-node.js</code>).
         </p>
         <p id="store-proxy-status" class="endpoint-status" role="status" aria-live="polite"></p>
       </div>
