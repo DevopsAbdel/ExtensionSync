@@ -248,6 +248,23 @@
                   <span id="preview-users" class="preview-users"></span>
                 </div>
                 <p id="preview-desc" class="preview-desc"></p>
+
+                <!-- Developer / commercial information. Collapsed into a
+                     Details drawer in the compact popup, open in full tab. -->
+                <details id="dev-insights" class="dev-insights" open>
+                  <summary class="dev-insights-summary">
+                    <span class="dev-insights-title">Developer Insights</span>
+                    <span id="dev-trust-score" class="trust-score" title="Based on publicly listed trust signals">—</span>
+                  </summary>
+                  <div class="dev-insights-body">
+                    <div id="dev-trust-breakdown" class="trust-breakdown"></div>
+                    <div id="dev-identity" class="dev-group"></div>
+                    <div id="dev-contact" class="dev-group"></div>
+                    <div id="dev-business" class="dev-group"></div>
+                    <div id="dev-store" class="dev-group"></div>
+                  </div>
+                </details>
+
                 <div id="preview-permissions" class="preview-permissions is-hidden"></div>
                 <div id="preview-gallery" class="preview-gallery is-hidden" aria-label="Screenshots"></div>
                 <p id="preview-gallery-hint" class="preview-gallery-hint is-hidden">Loading screenshots…</p>

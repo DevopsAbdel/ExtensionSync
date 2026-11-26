@@ -2375,6 +2375,209 @@ body.is-full-tab #export-grid .toggle {
   color: var(--text-faint);
 }
 
+/* --- Developer Insights (Preview drawer on small screens) --- */
+.dev-insights {
+  margin-top: var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+
+.dev-insights-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: var(--space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.dev-insights-summary::-webkit-details-marker {
+  display: none;
+}
+
+.dev-insights-summary::after {
+  content: '▾';
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-faint);
+  transition: transform var(--transition-fast);
+}
+
+.dev-insights:not([open]) .dev-insights-summary::after {
+  transform: rotate(-90deg);
+}
+
+.dev-insights-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.trust-score {
+  padding: 2px 8px;
+  border: 1px solid var(--border-elevated);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.trust-score[data-level='high'] {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.1);
+  color: var(--success);
+}
+
+.trust-score[data-level='medium'] {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+  color: var(--warning);
+}
+
+.trust-score[data-level='low'] {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--danger);
+}
+
+.dev-insights-body {
+  padding-bottom: var(--space-2);
+}
+
+.trust-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.trust-signal {
+  padding: 2px 6px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  font-size: 9px;
+  color: var(--text-faint);
+}
+
+.trust-signal.is-yes {
+  border-color: rgba(34, 197, 94, 0.35);
+  color: var(--success);
+}
+
+.dev-group {
+  padding: var(--space-2);
+}
+
+.dev-group + .dev-group {
+  border-top: 1px solid var(--border-default);
+}
+
+.dev-group h4 {
+  margin: 0 0 6px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.dev-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.dev-row + .dev-row {
+  margin-top: 4px;
+}
+
+.dev-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dev-icon {
+  width: 14px;
+  text-align: center;
+  color: var(--neon-cyan);
+}
+
+.dev-value {
+  text-align: right;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.dev-value.is-missing {
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+.dev-value a {
+  color: var(--neon-cyan);
+  text-decoration: none;
+}
+
+.dev-value a:hover {
+  text-decoration: underline;
+}
+
+.dev-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.dev-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--border-elevated);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.dev-badge--free {
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.1);
+  color: var(--success);
+}
+
+.dev-badge--freemium {
+  border-color: rgba(0, 232, 255, 0.4);
+  background: rgba(0, 232, 255, 0.1);
+  color: var(--neon-cyan);
+}
+
+.dev-badge--premium,
+.dev-badge--subscription {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.1);
+  color: var(--warning);
+}
+
+.dev-note {
+  margin: 0;
+  padding: 0 var(--space-2);
+  font-size: 9px;
+  color: var(--text-faint);
+}
+
 /* --- Modals: comparison + screenshot lightbox --- */
 .modal-overlay {
   position: fixed;

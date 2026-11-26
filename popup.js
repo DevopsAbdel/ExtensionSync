@@ -116,6 +116,13 @@ const dom = {
   previewVerified: document.getElementById('preview-verified'),
   previewMeta: document.getElementById('preview-meta'),
   previewDetails: document.getElementById('preview-details'),
+  devInsights: document.getElementById('dev-insights'),
+  devTrustScore: document.getElementById('dev-trust-score'),
+  devTrustBreakdown: document.getElementById('dev-trust-breakdown'),
+  devIdentity: document.getElementById('dev-identity'),
+  devContact: document.getElementById('dev-contact'),
+  devBusiness: document.getElementById('dev-business'),
+  devStore: document.getElementById('dev-store'),
   previewUpdated: document.getElementById('preview-updated'),
   previewUsers: document.getElementById('preview-users'),
   previewDesc: document.getElementById('preview-desc'),
@@ -1679,6 +1686,155 @@ function renderPreviewExtras(item) {
   }
 }
 
+/* --- Developer Insights --- */
+
+/** Merges search-row data with the lazily loaded detail-page payload. */
+function mergedDevInfo(item) {
+  const detail = state.storeDetails[item.id] || {};
+  const merged = { ...detail, ...item };
+  for (const [key, value] of Object.entries(detail)) {
+    const current = merged[key];
+    if (current === null || current === undefined || current === '' ||
+        (Array.isArray(current) && current.length === 0)) {
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+/** One label/value line; absent values get an explicit, honest state. */
+function devRow(label, icon, value, options = {}) {
+  const present = value !== null && value !== undefined && value !== '' &&
+    !(Array.isArray(value) && value.length === 0);
+  let content;
+  if (!present) {
+    content = 'Not provided by developer';
+  } else if (options.email) {
+    content = `<a href="mailto:${escapeHtml(value)}">${escapeHtml(value)}</a>`;
+  } else if (options.url) {
+    content = `<a href="${escapeHtml(value)}" target="_blank" rel="noopener">${escapeHtml(options.text || value)}</a>`;
+  } else {
+    content = escapeHtml(options.text || String(value));
+  }
+  return `<div class="dev-row">
+    <span class="dev-label"><span class="dev-icon" aria-hidden="true">${icon}</span>${label}</span>
+    <span class="dev-value${present ? '' : ' is-missing'}">${content}</span>
+  </div>`;
+}
+
+/** Builds a group only when at least one of its fields is available. */
+function devGroup(title, rows) {
+  const visible = rows.filter(Boolean);
+  if (!visible.length) return '';
+  return `<section class="dev-group"><h4>${title}</h4>${visible.join('')}</section>`;
+}
+
+/**
+ * Transparent trust score: fixed weights over five public signals only.
+ * Missing signals score zero and are reported as unknown — nothing is guessed.
+ */
+function computeTrust(info) {
+  const signals = [
+    { key: 'Verified', weight: 25, value: info.verified === true },
+    { key: 'Professional', weight: 20, value: info.publisherType === 'professional' },
+    { key: 'Website', weight: 20, value: !!info.website || !!info.supportWebsite },
+    { key: 'Contact email', weight: 20, value: !!(info.contactEmail || info.supportEmail) },
+    { key: 'Privacy policy', weight: 15, value: !!info.privacyUrl }
+  ];
+  const known = [
+    info.verified === true || info.verified === false,
+    info.publisherType === 'professional' || info.publisherType === 'non-professional',
+    info.website !== undefined,
+    info.contactEmail !== undefined || info.supportEmail !== undefined,
+    info.privacyUrl !== undefined
+  ].filter(Boolean).length;
+  const score = signals.reduce((sum, s) => sum + (s.value ? s.weight : 0), 0);
+  return { signals, known, score };
+}
+
+/** Renders the Developer Insights card inside the preview. */
+function renderDevInsights(item) {
+  if (!dom.devInsights) return;
+  const info = mergedDevInfo(item);
+  const trust = computeTrust(info);
+
+  const level = trust.known === 0 ? 'none' : trust.score >= 80 ? 'high' : trust.score >= 50 ? 'medium' : 'low';
+  dom.devTrustScore.dataset.level = level;
+  dom.devTrustScore.textContent = trust.known === 0 ? '—' : `${trust.score} / 100`;
+  dom.devTrustScore.title = trust.known === 0
+    ? 'Not enough public data to compute a trust score'
+    : `Based on ${trust.known} of 5 public signals. Not an official Google score.`;
+  dom.devTrustBreakdown.innerHTML =
+    trust.signals.map((s) =>
+      `<span class="trust-signal${s.value ? ' is-yes' : ''}" title="${s.weight} points">${s.value ? '✓' : '○'} ${escapeHtml(s.key)}</span>`
+    ).join('') +
+    `<p class="dev-note">${trust.known === 0
+      ? 'No trust signals provided by the developer.'
+      : `Score from ${trust.known} of 5 public signals — not an official Google rating.`}</p>`;
+
+  const modelLabels = {
+    free: 'Free', freemium: 'Freemium', premium: 'Premium', subscription: 'Paid subscription'
+  };
+  const model = modelLabels[info.businessModel] || 'Unknown';
+  const modelClass = modelLabels[info.businessModel]
+    ? (info.businessModel === 'subscription' ? 'subscription' : info.businessModel)
+    : 'unknown';
+
+  dom.devIdentity.innerHTML = devGroup('Identity', [
+    devRow('Developer', '◆', info.developerName),
+    devRow('Company', '▣', info.companyName),
+    devRow('Publisher type', '◈', info.publisherType === 'professional' ? 'Professional'
+      : info.publisherType === 'non-professional' ? 'Non-professional' : null),
+    devRow('Verified', '🛡', info.verified === true ? 'Verified publisher'
+      : info.verified === false ? 'Not verified' : null),
+    devRow('Country', '📍', info.country),
+    devRow('Website', '🌐', info.website, { url: true, text: hostLabel(info.website) })
+  ]);
+
+  dom.devContact.innerHTML = devGroup('Contact', [
+    devRow('Support email', '✉', info.supportEmail, { email: true }),
+    devRow('Contact email', '✉', info.contactEmail, { email: true }),
+    devRow('Support website', '🌐', info.supportWebsite, { url: true, text: hostLabel(info.supportWebsite) }),
+    devRow('Support URL', '🌐', info.supportUrl, { url: true, text: hostLabel(info.supportUrl) }),
+    devRow('Privacy policy', '🛡', info.privacyUrl, { url: true, text: hostLabel(info.privacyUrl) })
+  ]);
+
+  dom.devBusiness.innerHTML = devGroup('Business model', [
+    `<div class="dev-row"><span class="dev-label">Model</span><span class="dev-value"><span class="dev-badge dev-badge--${modelClass}">${escapeHtml(model)}</span></span></div>`
+  ]);
+
+  const updated = formatUpdated(info.updatedMs ?? state.storeUpdatedMs[item.id]);
+  dom.devStore.innerHTML = devGroup('Store information', [
+    devRow('Version', '◇', info.version),
+    devRow('Size', '▤', info.sizeLabel || formatBytes(info.sizeBytes)),
+    devRow('Last updated', '◷', updated),
+    devRow('Languages', '文', info.languagesCount, { text: info.languagesCount ? String(info.languagesCount) : null }),
+    devRow('Category', '▦', info.category),
+    devRow('Users', '◉', typeof info.users === 'number' ? formatUsers(info.users) : null),
+    devRow('Rating', '★', typeof info.rating === 'number'
+      ? `${info.rating.toFixed(1)}${typeof info.numRatings === 'number' ? ` (${formatUsers(info.numRatings)} ratings)` : ''}`
+      : null)
+  ]);
+}
+
+/** Human-readable host for long store/developer URLs. */
+function hostLabel(url) {
+  if (typeof url !== 'string' || !url) return null;
+  try {
+    return new URL(url).host.replace(/^www\./, '');
+  } catch {
+    return url.slice(0, 40);
+  }
+}
+
+/** Formats a byte count without ever inventing one. */
+function formatBytes(bytes) {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function renderInsights() {
   if (!dom.insightCount) return;
 
@@ -1724,6 +1880,7 @@ function renderInsights() {
   dom.previewId.textContent = item.id;
   dom.previewLink.href = `https://chromewebstore.google.com/detail/${item.id}`;
   renderPreviewExtras(item);
+  renderDevInsights(item);
 
   // Use the store icon when present, otherwise show initials.
   const initials = (item.name || '?').slice(0, 2).toUpperCase();
@@ -2241,6 +2398,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // activates the viewport-sized CSS grid and the responsive column logic.
   isFullTabView = new URLSearchParams(location.search).get('tab') === '1';
   document.body.classList.toggle('is-full-tab', isFullTabView);
+  // Full tab: Developer Insights is open. Compact popup: becomes a Details
+  // drawer to keep the 400px view uncluttered.
+  if (dom.devInsights) dom.devInsights.open = isFullTabView;
   updateViewportLayout();
   window.addEventListener('resize', updateViewportLayout);
 

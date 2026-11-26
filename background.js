@@ -404,7 +404,8 @@ async function pushToCustomEndpoint(payload = []) {
  * `AF_initDataCallback({key: 'ds:0' ...})` payload. Results are cached in
  * chrome.storage.local with a TTL so repeated popup opens don't re-fetch.
  * ------------------------------------------------------------------------ */
-const META_CACHE_PREFIX = 'es_meta_';   // per-id cache: { author, rating, numRatings, users, ts }
+const META_CACHE_PREFIX = 'es_meta_';   // per-id cache: { author, rating, …, metaVersion, ts }
+const META_SCHEMA_VERSION = 2;           // bump to invalidate caches missing Developer Insights fields
 const META_TTL_MS = 24 * 60 * 60 * 1000; // refresh at most once per day
 const META_CONCURRENCY = 3;              // CWS-friendly parallel fetch limit
 const META_FETCH_TIMEOUT = 10000;
@@ -456,6 +457,8 @@ function findJsonArrayEnd(text, startIdx) {
 function parseManifestFields(raw) {
   const out = {
     author: null,
+    version: null,
+    homepageUrl: null,
     permissions: [],
     optionalPermissions: [],
     hostPermissions: []
@@ -465,6 +468,8 @@ function parseManifestFields(raw) {
     const manifest = JSON.parse(raw);
     if (!manifest || typeof manifest !== 'object') return out;
     if (typeof manifest.author === 'string') out.author = manifest.author.trim();
+    if (typeof manifest.version === 'string') out.version = manifest.version.trim();
+    if (typeof manifest.homepage_url === 'string') out.homepageUrl = manifest.homepage_url.trim();
     for (const [key, target] of [
       ['permissions', 'permissions'],
       ['optional_permissions', 'optionalPermissions'],
@@ -506,6 +511,28 @@ function collectScreenshotUrls(...candidates) {
   return out.slice(0, 8);
 }
 
+/** Normalizes a store-provided website (bare domain or full URL) for linking. */
+function normalizeWebsite(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const url = value.trim();
+  if (/^https?:\/\//i.test(url)) return url;
+  if (/^[^\s/]+\.[^\s/]+/i.test(url)) return `https://${url}`;
+  return null;
+}
+
+/** Extracts the country line from a free-form publisher address. */
+function countryFromAddress(address) {
+  if (typeof address !== 'string') return null;
+  const lines = address.split('\n').map((line) => line.trim()).filter(Boolean);
+  return lines.length ? lines[lines.length - 1] : null;
+}
+
+/** Keeps only http(s) URLs supplied by the store, never Google/Chrome links. */
+function storeUrl(value) {
+  return typeof value === 'string' && /^https?:\/\//i.test(value.trim())
+    ? value.trim() : null;
+}
+
 /**
  * Parses the publisher/rating/user metadata out of a Chrome Web Store detail
  * page HTML string. Returns null when it cannot be extracted reliably.
@@ -539,16 +566,17 @@ function parseStoreMeta(html, id) {
     const users = typeof item[14] === 'number' ? item[14] : null;
     const manifest = parseManifestFields(item[18]);
 
-    // Publisher: rendered "Offered by" → structured publisher row (outer[10])
-    // → the author inside the stringified manifest (item[18]).
-    let author = null;
-    const offered = html.match(/Offered by<\/div><div>([^<]+)<\/div>/);
-    if (offered) author = offered[1].trim();
-    if (!author && Array.isArray(outer[10])) {
-      const pub = outer[10];
-      const name = pub[7] || pub[6] || pub[0];
-      if (typeof name === 'string') author = name.trim();
-    }
+    // Publisher: current CWS renders "Developer" (not "Offered by"). The
+    // structured row outer[10] is the reliable source for identity fields.
+    //   [0] email  [1] address  [6] company  [7] display name
+    const pub = Array.isArray(outer[10]) ? outer[10] : [];
+    const developerName = typeof pub[7] === 'string' ? pub[7].trim() : null;
+    const companyName = typeof pub[6] === 'string' ? pub[6].trim() : null;
+    const contactEmail = typeof pub[0] === 'string' ? pub[0].trim() : null;
+    const country = countryFromAddress(pub[1]);
+    let author = developerName || companyName || null;
+    const offered = html.match(/(?:Offered by|Developer)<\/div><div>([^<]+)<\/div>/);
+    if (offered && offered[1].trim()) author = offered[1].trim();
     if (!author) author = manifest.author;
 
     // "Updated" date: structured epoch seconds in outer[14][0], falling back
@@ -595,8 +623,21 @@ function parseStoreMeta(html, id) {
 
     const verified = /aria-label="Created by the owner of the listed website[^"]*"/.test(html);
 
+    // "Non-trader" is the only explicit trader status exposed by the store.
+    // There is NO positive "Professional/Trader" field: never infer one.
+    const publisherType = /Non-trader|has not identified itself as a trader/i.test(html)
+      ? 'non-professional' : null;
+
+    const version = typeof outer[13] === 'string' && outer[13].trim()
+      ? outer[13].trim() : manifest.version;
+    const sizeLabel = typeof outer[15] === 'string' && outer[15].trim()
+      ? outer[15].trim() : null;
+    const languagesCount = Array.isArray(outer[16]) ? outer[16].length
+      : Array.isArray(outer[38]) ? outer[38].length : null;
+
     return {
       id,
+      metaVersion: META_SCHEMA_VERSION,
       author: author || null,
       rating,          // average rating (0-5)
       numRatings,      // number of user ratings
@@ -604,11 +645,27 @@ function parseStoreMeta(html, id) {
       updatedMs,       // last-updated epoch ms (detail pages only)
       category,        // human label, e.g. "Workflow & Planning"
       categorySlug,    // raw CWS slug
-      verified,        // established-publisher badge
+      verified,        // established-publisher badge (NOT trader status)
       screenshots,     // full-size Chrome Web Store screenshot URLs
       permissions: manifest.permissions,
       optionalPermissions: manifest.optionalPermissions,
-      hostPermissions: manifest.hostPermissions
+      hostPermissions: manifest.hostPermissions,
+
+      // Developer Insights — only fields actually exposed by the store.
+      developerName,
+      companyName,
+      publisherType,   // 'non-professional' | null (never guessed)
+      country,         // last line of the publisher address
+      website: normalizeWebsite(item[7]) || normalizeWebsite(manifest.homepageUrl),
+      contactEmail,    // publisher email; not labelled "support" by the store
+      supportEmail: null,   // not provided by the store
+      supportWebsite: storeUrl(outer[26]),
+      supportUrl: storeUrl(outer[26]),
+      privacyUrl: storeUrl(outer[33]),
+      businessModel: null,  // no structured price/business-model field exists
+      version,
+      sizeLabel,
+      languagesCount
     };
   } catch {
     return null;
@@ -800,7 +857,12 @@ function parseStoreSearch(html) {
             screenshots: collectScreenshotUrls(node[5], node[16]),
             permissions: manifest.permissions,
             optionalPermissions: manifest.optionalPermissions,
-            hostPermissions: manifest.hostPermissions
+            hostPermissions: manifest.hostPermissions,
+            // Search rows expose a website (bare domain or URL) and the
+            // manifest version. Developer identity/contact/trust fields live
+            // only on the detail page and come from GET_STORE_META.
+            website: normalizeWebsite(node[7]),
+            version: manifest.version
           });
         }
         return;
@@ -852,7 +914,8 @@ async function searchWebStore(query) {
 async function readMetaCache(id) {
   const { [META_CACHE_PREFIX + id]: cached = null } =
     await chrome.storage.local.get(META_CACHE_PREFIX + id);
-  if (cached && cached.ts && Date.now() - cached.ts < META_TTL_MS) {
+  if (cached && cached.metaVersion === META_SCHEMA_VERSION &&
+      cached.ts && Date.now() - cached.ts < META_TTL_MS) {
     const { id: _id, ts, ...meta } = cached;
     return { ...meta, id };
   }
@@ -874,7 +937,8 @@ async function getStoreMetas(ids) {
   const toFetch = [];
   for (const id of unique) {
     const entry = cachedEntries[META_CACHE_PREFIX + id];
-    if (entry && entry.ts && Date.now() - entry.ts < META_TTL_MS) {
+    if (entry && entry.metaVersion === META_SCHEMA_VERSION &&
+        entry.ts && Date.now() - entry.ts < META_TTL_MS) {
       const { id: _id, ts, ...meta } = entry;
       result[id] = { ...meta, id };
     } else {

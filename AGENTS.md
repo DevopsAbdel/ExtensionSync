@@ -72,7 +72,7 @@ Clés définies dans `STORAGE_KEYS` (`background.js`) :
 | `extensionsync_search_context` | local | `{ version: 1, query, filters: { sort, verified, users, category, rating }, selection: [ids], previewId, savedAt }`. |
 
 Autres clés internes :
-- `es_meta_<extensionId>` (local) : cache `{ author, rating, numRatings, users, updatedMs, category, categorySlug, verified, screenshots, permissions, optionalPermissions, hostPermissions, ts }`, TTL 24 h (`META_TTL_MS`). Les champs `screenshots`/`permissions` sont aussi disponibles directement dans les résultats de recherche (`node[5]`/`node[16]` et `node[18]` du payload `ds:1`) : le popup ne charge la page détail que pour la date de mise à jour et les médias manquants.
+- `es_meta_<extensionId>` (local) : cache `{ metaVersion: 2, author, rating, numRatings, users, updatedMs, category, categorySlug, verified, screenshots, permissions, optionalPermissions, hostPermissions, developerName, companyName, publisherType, country, website, contactEmail, supportEmail, supportWebsite, supportUrl, privacyUrl, businessModel, version, sizeLabel, languagesCount, ts }`, TTL 24 h (`META_TTL_MS`). Un cache sans `metaVersion: 2` est ignoré et refetché une fois (invalidation schema). Les champs `screenshots`/`permissions` sont aussi disponibles directement dans les résultats de recherche (`node[5]`/`node[16]` et `node[18]` du payload `ds:1`) : le popup ne charge la page détail que pour la date de mise à jour et les médias manquants.
 
 **Règle d'or :** ne jamais lire ces clés en dur dans un seul fichier. `popup.js` et `background.js` doivent rester alignés.
 
@@ -156,9 +156,17 @@ Tous passent par `chrome.runtime.sendMessage` et reçoivent `{ ok, ... }`.
 - UI : `store-history` s'affiche quand le champ est vide **ou** focus ; `mousedown` empêche le `blur` d'avaler le clic ; un clic sur le terme relance la recherche, `✕` supprime l'entrée, « Clear all » vide l'historique.
 
 ### 6.5 Métadonnées
-`parseStoreMeta()` cherche `ds:0` sur la page détail : `author` (Offered by, puis `outer[10][7]`, puis manifest `item[18]`), `rating` (`item[3]`), `numRatings` (`item[4]`), `users` (`item[14]`), `updatedMs` (`outer[14][0]` en secondes, fallback texte « Updated »), `screenshots` (`outer[5]`), `permissions` (`JSON.parse(item[18])`), `category` (libellé DOM), `verified` (badge « Created by the owner… »). `getStoreMetas()` sert le cache puis fetch par lots de 3. Échec = champ `null`, jamais fatal.
+`parseStoreMeta()` cherche `ds:0` sur la page détail : `author` (DOM « Developer »/« Offered by », puis `outer[10][7]`, puis manifest `item[18]`), `rating` (`item[3]`), `numRatings` (`item[4]`), `users` (`item[14]`), `updatedMs` (`outer[14][0]` en secondes, fallback texte « Updated »), `screenshots` (`outer[5]`), `permissions` (`JSON.parse(item[18])`), `category` (libellé DOM), `verified` (badge « Created by the owner… »). `getStoreMetas()` sert le cache puis fetch par lots de 3. Échec = champ `null`, jamais fatal.
 
 ⚠️ `parseVerifiedIds()` doit découper entre deux tokens `jslog` consécutifs : une fenêtre fixe de 5000 caractères produisait des faux positifs (badge d’une autre carte).
+
+### 6.5bis Developer Insights (carte Preview)
+- Ancres réelles (page détail `ds:0`) : `outer[10][7]` = nom développeur affiché, `outer[10][6]` = raison sociale, `outer[10][0]` = email développeur, dernière ligne de `outer[10][1]` = pays, `item[7]` (ou manifest `homepage_url`) = site web, `outer[26]` = site/URL support, `outer[33]` = privacy policy, `outer[13]` = version, `outer[15]` = taille (`65.56MiB`), `outer[16].length` = nombre de langues. `ds:1` fournit seulement `node[7]` (site) et `manifest.version` ; le reste vient de `GET_STORE_META`.
+- ⚠️ Le store **n'expose aucun champ business model** (ni `Free`, `Premium`, ni `In-app purchases` structuré) → toujours `businessModel: null` → badge `Unknown`. Ne jamais déduire un modèle depuis la description marketing.
+- ⚠️ Le store **n'expose que le libellé négatif** `Non-trader` / « has not identified itself as a trader » → `publisherType: 'non-professional'` ; sinon `null`. Ne jamais en déduire « Professional » (le badge vérifié est un autre signal).
+- `supportEmail` n'existe pas dans le HTML : seul l'email développeur (`outer[10][0]`) est affiché, étiqueté « Contact email » ; « Support email » reste « Not provided by developer ».
+- `computeTrust()` : poids fixes Vérifié 25 / Professional 20 / Website 20 / Contact email 20 / Privacy 15 = 100, signals absents = 0 et comptés comme inconnus. Score `—` si aucun signal connu. Ce n'est **pas** un score officiel Google ; le tooltip et la note le précisent.
+- UI : `<details id="dev-insights">` ouvert en plein écran, replié en drawer « Details » dans la popup 400px. Champs absents → « Not provided by developer » ; groupes entièrement absents → masqués. Icônes texte (✉ 🌐 📍 🛡), badges Free/Freemium/Premium/Paid subscription/Unknown.
 
 ### 6.6 Install Selected (agent local)
 `popup.js::installSelectedStoreResults()` :
