@@ -1427,3 +1427,535 @@ code {
   outline: 1px solid var(--border-cyan);
   outline-offset: 2px;
 }
+
+/* ============================================================================
+   FULL-SCREEN "OPEN IN TAB" LAYOUT
+   Only active when body.is-full-tab is set by popup.js (?tab=1).
+   The 400x600 popup keeps the original compact layout above.
+   ============================================================================ */
+
+/* Base wrappers — inert in the popup, arranged in the persistent tab. */
+.store-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.store-sidebar,
+.store-results-region,
+.store-insights {
+  min-width: 0;
+}
+
+/* The insights rail is tab-only: no room for it in a 400px popup. */
+body:not(.is-full-tab) .store-insights {
+  display: none;
+}
+
+.sidebar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.sidebar-empty-hint {
+  margin: var(--space-2) 0 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.store-filter-panel:not(.is-hidden) + .sidebar-empty-hint {
+  display: none;
+}
+
+/* --- Viewport-sized shell --- */
+body.is-full-tab {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  font-size: 14px;
+}
+
+body.is-full-tab .app-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+  min-height: 62px;
+  padding: 10px var(--space-5);
+  background: linear-gradient(180deg, rgba(0, 229, 255, 0.06), transparent 80%);
+}
+
+body.is-full-tab .brand {
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+
+body.is-full-tab .brand-title {
+  font-size: 18px;
+}
+
+body.is-full-tab .tab-bar {
+  gap: var(--space-1);
+  margin-left: var(--space-4);
+  flex-wrap: nowrap;
+}
+
+body.is-full-tab .tab-btn {
+  font-size: 13px;
+  padding: var(--space-2) var(--space-4);
+}
+
+body.is-full-tab .sync-indicator {
+  margin-left: auto;
+}
+
+body.is-full-tab .app-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+body.is-full-tab .panel {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-5);
+}
+
+/* Non-search panels get a readable max width while still using the height. */
+body.is-full-tab #panel-sync,
+body.is-full-tab #panel-config {
+  overflow-y: auto;
+}
+
+body.is-full-tab #panel-sync > *,
+body.is-full-tab #panel-config > * {
+  max-width: 900px;
+}
+
+body.is-full-tab #panel-export,
+body.is-full-tab #panel-import {
+  overflow-y: auto;
+}
+
+/* --- Search: toolbar + three-column workspace --- */
+body.is-full-tab #panel-search:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+body.is-full-tab .store-search {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+}
+
+body.is-full-tab .store-search > .panel-toolbar {
+  flex-shrink: 0;
+  margin-bottom: var(--space-3);
+}
+
+body.is-full-tab .store-search > .store-status {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+
+body.is-full-tab .store-search > .grid-loading {
+  flex-shrink: 0;
+}
+
+body.is-full-tab .store-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr) 340px;
+  gap: var(--space-5);
+  align-items: stretch;
+}
+
+/* --- Left rail: fixed filters --- */
+body.is-full-tab .store-sidebar {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(160deg, rgba(139, 125, 190, 0.06), transparent 45%), var(--bg-surface);
+}
+
+body.is-full-tab .store-sidebar .store-filter-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+body.is-full-tab .store-sidebar .store-filter {
+  width: 100%;
+  flex: none;
+  min-width: 0;
+}
+
+body.is-full-tab .store-sidebar .store-sort {
+  flex: none;
+  min-width: 0;
+}
+
+/* --- Center: results grid --- */
+.store-results-region {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body.is-full-tab .store-results-region > .selection-bar,
+body.is-full-tab .store-results-region > .store-status,
+body.is-full-tab .store-results-region > .launch-progress {
+  flex-shrink: 0;
+}
+
+body.is-full-tab #store-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+  margin-top: 0;
+  padding: 2px 6px var(--space-5) 2px;
+  gap: var(--space-4);
+  grid-template-columns: repeat(var(--store-cols, 4), minmax(0, 1fr));
+}
+
+body.is-full-tab .store-card {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: 14px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.025), transparent 55%), var(--bg-surface);
+}
+
+body.is-full-tab .store-card .sel-check {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  margin: 0;
+  z-index: 2;
+}
+
+body.is-full-tab .store-card-link {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+body.is-full-tab .store-card-icon {
+  width: var(--store-icon-size, 112px);
+  height: var(--store-icon-size, 112px);
+  flex: 0 0 auto;
+  border-radius: 22px;
+  box-shadow: 0 8px 22px -10px rgba(0, 0, 0, 0.9);
+}
+
+body.is-full-tab .store-card-name {
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+body.is-full-tab .store-card .ext-store {
+  justify-content: center;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+
+body.is-full-tab .store-card-desc {
+  -webkit-line-clamp: 3;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* --- Right rail: always-visible stats + scrollable preview --- */
+body.is-full-tab .store-insights {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+body.is-full-tab .insights-stats {
+  flex-shrink: 0;
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border-default);
+  background: linear-gradient(180deg, rgba(0, 229, 255, 0.04), transparent);
+}
+
+body.is-full-tab .insights-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.stat-card:hover {
+  border-color: var(--border-violet);
+  box-shadow: 0 0 12px -3px var(--neon-violet-dim);
+}
+
+.stat-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+}
+
+.stat-card strong {
+  font-size: 24px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--neon-cyan);
+}
+
+.stat-note {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preview-empty {
+  margin: var(--space-4) 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-faint);
+}
+
+.preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  animation: fadeIn 0.18s var(--ease);
+}
+
+.preview-card.is-hidden,
+.preview-empty.is-hidden {
+  display: none;
+}
+
+.preview-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.preview-icon {
+  width: 72px;
+  height: 72px;
+  flex: 0 0 72px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-elevated);
+  background-position: center;
+  background-size: cover;
+  color: var(--neon-violet);
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.preview-identity {
+  min-width: 0;
+}
+
+.preview-identity h3 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.preview-identity > span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.preview-category {
+  color: var(--neon-violet) !important;
+}
+
+.preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+
+.preview-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.preview-id {
+  font-family: "SF Mono", "Cascadia Code", Consolas, monospace;
+  font-size: 10px;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+
+.preview-link {
+  align-self: flex-start;
+  text-decoration: none;
+}
+
+/* --- Export tab: same responsive card treatment --- */
+body.is-full-tab #panel-export:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+body.is-full-tab #export-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--store-cols, 4), minmax(0, 1fr));
+  gap: var(--space-4);
+  max-height: none;
+  height: auto;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  margin: 0;
+  padding: 2px 6px var(--space-5) 2px;
+  align-content: start;
+}
+
+body.is-full-tab #export-grid .ext-card {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+body.is-full-tab #export-grid .ext-card .sel-check {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+}
+
+body.is-full-tab #export-grid .ext-icon {
+  width: var(--store-icon-size, 112px);
+  height: var(--store-icon-size, 112px);
+  flex-basis: auto;
+  align-self: center;
+  border-radius: 20px;
+  font-size: 28px;
+}
+
+body.is-full-tab #export-grid .ext-info {
+  text-align: center;
+}
+
+body.is-full-tab #export-grid .ext-name {
+  white-space: normal;
+  font-size: 14px;
+}
+
+body.is-full-tab #export-grid .ext-status,
+body.is-full-tab #export-grid .toggle {
+  align-self: center;
+}
+
+/* --- Dense ultrawide layout --- */
+@media (min-width: 2200px) {
+  body.is-full-tab .store-workspace {
+    grid-template-columns: 320px minmax(0, 1fr) 380px;
+    gap: var(--space-5);
+  }
+
+  body.is-full-tab .panel {
+    padding: var(--space-5) var(--space-5);
+  }
+}
+
+/* --- Compact fallback: keep stats visible, drop the preview rail --- */
+@media (max-width: 1180px) {
+  body.is-full-tab .store-workspace {
+    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: var(--space-3);
+  }
+
+  body.is-full-tab .store-sidebar {
+    grid-row: 1 / 3;
+  }
+
+  body.is-full-tab .store-insights {
+    position: static;
+    grid-column: 2;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  body.is-full-tab .insights-stats {
+    flex: 1 1 auto;
+    border-bottom: none;
+  }
+
+  body.is-full-tab .insights-preview {
+    display: none;
+  }
+
+  body.is-full-tab .stat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  body.is-full-tab .stat-card strong {
+    font-size: 20px;
+  }
+}

@@ -69,6 +69,24 @@ const dom = {
   storeInstallProgress: document.getElementById('store-install-progress'),
   storeInstallProgressText: document.getElementById('store-install-progress-text'),
 
+  // Full-tab insights rail (stats + selected extension preview)
+  insightCount: document.getElementById('insight-count'),
+  insightCountNote: document.getElementById('insight-count-note'),
+  insightVerified: document.getElementById('insight-verified'),
+  insightRating: document.getElementById('insight-rating'),
+  insightSelected: document.getElementById('insight-selected'),
+  previewEmpty: document.getElementById('preview-empty'),
+  previewContent: document.getElementById('preview-content'),
+  previewIcon: document.getElementById('preview-icon'),
+  previewInitials: document.getElementById('preview-initials'),
+  previewName: document.getElementById('preview-name'),
+  previewAuthor: document.getElementById('preview-author'),
+  previewCategory: document.getElementById('preview-category'),
+  previewMeta: document.getElementById('preview-meta'),
+  previewDesc: document.getElementById('preview-desc'),
+  previewId: document.getElementById('preview-id'),
+  previewLink: document.getElementById('preview-link'),
+
   // Persistent view: open the full UI in its own tab
   btnOpenTab: document.getElementById('btn-open-tab'),
 
@@ -110,7 +128,8 @@ const state = {
   storeCategory: '',   // store search category filter
   storeMinRating: 0,   // store search minimum rating filter
   storeSort: '',       // store search sort: '' | 'updated' | 'rating' | 'users'
-  storeUpdatedMs: {}   // id -> last-updated epoch ms (fetched on demand)
+  storeUpdatedMs: {},  // id -> last-updated epoch ms (fetched on demand)
+  previewId: null      // id shown in the full-tab insights preview
 };
 
 /* --------------------------------------------------------------------------
@@ -1116,6 +1135,7 @@ async function runStoreSearch(query) {
   state.storeMinRating = 0;
   state.storeSort = '';
   state.storeUpdatedMs = {};
+  state.previewId = null;
   dom.storeFilterUsers.value = '0';
   dom.storeVerified.checked = false;
   dom.storeFilterCategory.value = '';
@@ -1188,6 +1208,57 @@ function getFilteredStoreResults() {
       break;
   }
   return out;
+}
+
+/**
+ * Refreshes the full-tab insights rail: always-visible stats plus the preview
+ * of the last hovered/selected store result. No-op in the compact popup where
+ * the rail does not exist.
+ */
+function renderInsights() {
+  if (!dom.insightCount) return;
+
+  const all = state.storeResults || [];
+  const visible = getFilteredStoreResults();
+  const verified = all.filter((r) => r.verified).length;
+  const ratings = all
+    .map((r) => r.rating)
+    .filter((n) => typeof n === 'number' && Number.isFinite(n));
+
+  dom.insightCount.textContent = String(all.length);
+  dom.insightCountNote.textContent = `${visible.length} shown`;
+  dom.insightVerified.textContent = String(verified);
+  dom.insightRating.textContent = ratings.length
+    ? (ratings.reduce((sum, n) => sum + n, 0) / ratings.length).toFixed(1)
+    : '—';
+  dom.insightSelected.textContent = String(state.storeSelection.size);
+
+  const item = all.find((r) => r.id === state.previewId);
+  if (!item) {
+    dom.previewEmpty.classList.remove('is-hidden');
+    dom.previewContent.classList.add('is-hidden');
+    return;
+  }
+
+  dom.previewEmpty.classList.add('is-hidden');
+  dom.previewContent.classList.remove('is-hidden');
+  dom.previewName.textContent = item.name || 'Unknown extension';
+  dom.previewAuthor.textContent = item.author ? `by ${item.author}` : 'Unknown publisher';
+  dom.previewCategory.textContent = item.category || 'Uncategorized';
+  dom.previewMeta.innerHTML = renderStoreMetaLine(item);
+  dom.previewDesc.textContent = item.description || 'No description available.';
+  dom.previewId.textContent = item.id;
+  dom.previewLink.href = `https://chromewebstore.google.com/detail/${item.id}`;
+
+  // Use the store icon when present, otherwise show initials.
+  const initials = (item.name || '?').slice(0, 2).toUpperCase();
+  if (item.icon) {
+    dom.previewIcon.style.backgroundImage = `url("${String(item.icon).replace(/["\\]/g, '')}")`;
+    dom.previewInitials.textContent = '';
+  } else {
+    dom.previewIcon.style.backgroundImage = '';
+    dom.previewInitials.textContent = initials;
+  }
 }
 
 /** Rebuilds the category dropdown options from all search results. */
@@ -1293,6 +1364,8 @@ function updateStoreSelectionUI() {
     const id = card.dataset.id;
     card.classList.toggle('is-selected', state.storeSelection.has(id));
   });
+
+  renderInsights();
 }
 
 dom.storeResults.addEventListener('click', (e) => {
@@ -1302,6 +1375,11 @@ dom.storeResults.addEventListener('click', (e) => {
   if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
   const link = e.target.closest('a.store-card-link');
   if (!link) return;
+  const card = link.closest('.store-card');
+  if (card) {
+    state.previewId = card.dataset.id;
+    renderInsights();
+  }
   e.preventDefault();
   const url = link.dataset.openStore || link.href;
   chrome.tabs.create({ url, active: false }).catch((err) => {
@@ -1309,12 +1387,31 @@ dom.storeResults.addEventListener('click', (e) => {
   });
 });
 
+// Hover / keyboard focus update the full-tab preview without opening a tab.
+dom.storeResults.addEventListener('mouseover', (e) => {
+  const card = e.target.closest('.store-card');
+  if (!card || state.previewId === card.dataset.id) return;
+  state.previewId = card.dataset.id;
+  renderInsights();
+});
+
+dom.storeResults.addEventListener('focusin', (e) => {
+  const card = e.target.closest('.store-card');
+  if (!card || state.previewId === card.dataset.id) return;
+  state.previewId = card.dataset.id;
+  renderInsights();
+});
+
 dom.storeResults.addEventListener('change', (e) => {
   const cb = e.target.closest('input[data-action="store-select"]');
   if (!cb) return;
   const id = cb.dataset.id;
-  if (cb.checked) state.storeSelection.add(id);
-  else state.storeSelection.delete(id);
+  if (cb.checked) {
+    state.storeSelection.add(id);
+    state.previewId = id;
+  } else {
+    state.storeSelection.delete(id);
+  }
   updateStoreSelectionUI();
 });
 
@@ -1460,15 +1557,52 @@ async function localAgentUrl() {
 dom.installStoreBtn.addEventListener('click', installSelectedStoreResults);
 
 /* --------------------------------------------------------------------------
+ * FULL-TAB VIEWPORT LAYOUT
+ *
+ * The persistent tab ("Open in tab") is a real 100vw x 100vh workspace. The
+ * column count is derived from window.innerWidth after reserving space for the
+ * fixed filter rail and the insights rail; icon size follows innerHeight.
+ * The compact popup keeps its original fixed layout (no CSS variables set).
+ * ------------------------------------------------------------------------ */
+let isFullTabView = false;
+
+function updateViewportLayout() {
+  if (!isFullTabView) return;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const compact = vw <= 1180;
+  const wide = vw >= 2200;
+
+  const filtersWidth = compact ? 280 : 320;
+  const insightsWidth = compact ? 0 : (wide ? 380 : 340);
+  const panelPadding = 48;            // 24px on each side
+  const gaps = compact ? 24 : 48;     // between the three rails
+
+  const usable = Math.max(260, vw - panelPadding - filtersWidth - insightsWidth - gaps);
+  const minCard = wide ? 300 : (vw >= 1600 ? 280 : 260);
+  const columns = Math.max(1, Math.min(8, Math.floor(usable / minCard)));
+
+  document.documentElement.style.setProperty('--store-cols', String(columns));
+  document.documentElement.style.setProperty('--store-icon-size', vh >= 900 ? '112px' : '96px');
+  document.documentElement.style.setProperty('--viewport-cols', String(columns));
+}
+
+/* --------------------------------------------------------------------------
  * INITIALISATION
  * ------------------------------------------------------------------------ */
 document.addEventListener('DOMContentLoaded', () => {
+  // When opened as a full tab (not a popup) there is no need for the
+  // "Open in tab" button — the view is already persistent. The body class also
+  // activates the viewport-sized CSS grid and the responsive column logic.
+  isFullTabView = new URLSearchParams(location.search).get('tab') === '1';
+  document.body.classList.toggle('is-full-tab', isFullTabView);
+  updateViewportLayout();
+  window.addEventListener('resize', updateViewportLayout);
+
   activateTab('search');      // default tab
 
-  // When opened as a full tab (not a popup) there is no need for the
-  // "Open in tab" button — the view is already persistent.
-  const isPersistentTab = new URLSearchParams(location.search).get('tab') === '1';
-  if (isPersistentTab && dom.btnOpenTab) dom.btnOpenTab.classList.add('is-hidden');
+  if (isFullTabView && dom.btnOpenTab) dom.btnOpenTab.classList.add('is-hidden');
 
   // Wire the "Open in tab" action: open the full UI in its own tab (keeps
   // search results open while the user browses other tabs), then close the popup.

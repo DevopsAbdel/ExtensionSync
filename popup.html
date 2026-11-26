@@ -69,76 +69,137 @@
           <span>Searching the store…</span>
         </div>
 
-        <div id="store-filter-bar" class="store-filter-panel is-hidden">
+        <div class="store-workspace">
 
-          <div class="store-filter-row store-sort-row">
-            <label class="store-filter store-sort">
-              <span>Sort</span>
-              <select id="store-sort" class="neon-select" aria-label="Sort results">
-                <option value="">Default</option>
-                <option value="updated">Last updated</option>
-                <option value="rating">Rating</option>
-                <option value="users">User count</option>
-              </select>
-            </label>
-            <label class="store-filter store-verified" title="Only show extensions whose publisher identity is verified by Google">
-              <span>Verified publisher</span>
-              <span class="store-check-toggle">
-                <input type="checkbox" id="store-verified" aria-label="Verified publisher only">
-                <span class="toggle-track"><span class="toggle-thumb"></span></span>
-              </span>
-            </label>
+          <!-- Fixed filter rail -->
+          <aside id="store-filter-sidebar" class="store-sidebar" aria-label="Search filters">
+            <div class="sidebar-heading">
+              <span>Filters</span>
+            </div>
+            <div id="store-filter-bar" class="store-filter-panel is-hidden">
+
+              <div class="store-filter-row store-sort-row">
+                <label class="store-filter store-sort">
+                  <span>Sort</span>
+                  <select id="store-sort" class="neon-select" aria-label="Sort results">
+                    <option value="">Default</option>
+                    <option value="updated">Last updated</option>
+                    <option value="rating">Rating</option>
+                    <option value="users">User count</option>
+                  </select>
+                </label>
+                <label class="store-filter store-verified" title="Only show extensions whose publisher identity is verified by Google">
+                  <span>Verified publisher</span>
+                  <span class="store-check-toggle">
+                    <input type="checkbox" id="store-verified" aria-label="Verified publisher only">
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                  </span>
+                </label>
+              </div>
+
+              <div class="store-filter-row">
+                <label class="store-filter">
+                  <span>Users</span>
+                  <select id="store-filter-users" class="neon-select" aria-label="Filter by minimum users">
+                    <option value="0">All</option>
+                    <option value="10000">10K+</option>
+                    <option value="100000">100K+</option>
+                    <option value="1000000">1M+</option>
+                  </select>
+                </label>
+                <label class="store-filter">
+                  <span>Category</span>
+                  <select id="store-filter-category" class="neon-select" aria-label="Filter by category">
+                    <option value="">All</option>
+                  </select>
+                </label>
+                <label class="store-filter">
+                  <span>Min. rating</span>
+                  <select id="store-filter-rating" class="neon-select" aria-label="Filter by minimum rating">
+                    <option value="0">All</option>
+                    <option value="3">3★ and up</option>
+                    <option value="4">4★ and up</option>
+                    <option value="4.5">4.5★ and up</option>
+                  </select>
+                </label>
+              </div>
+
+            </div>
+            <p class="sidebar-empty-hint">Run a search to unlock filters.</p>
+          </aside>
+
+          <!-- Responsive results grid -->
+          <div class="store-results-region">
+            <div id="store-selection-bar" class="selection-bar is-hidden" aria-live="polite">
+              <label class="sel-check sel-all" title="Toggle all results">
+                <input type="checkbox" id="store-select-all" data-action="store-select-all">
+                <span class="sel-check-box"></span>
+              </label>
+              <span id="store-selection-count" class="selection-count">0 selected</span>
+              <button id="install-store-btn" class="btn-neon btn-sm" type="button">Install Selected</button>
+            </div>
+            <p id="store-install-hint" class="store-status is-hidden">
+              Saves your selected IDs to Downloads, then run
+              <code>tools\install-extensions.cmd</code> to batch-install the
+              matching <code>&lt;id&gt;.crx</code> files (you must have them).
+            </p>
+
+            <div id="store-install-progress" class="launch-progress is-hidden" role="status" aria-live="polite">
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="store-install-progress-text">Opening store pages…</span>
+            </div>
+
+            <div id="store-results" class="store-results" aria-live="polite"></div>
           </div>
 
-          <div class="store-filter-row">
-            <label class="store-filter">
-              <span>Users</span>
-              <select id="store-filter-users" class="neon-select" aria-label="Filter by minimum users">
-                <option value="0">All</option>
-                <option value="10000">10K+</option>
-                <option value="100000">100K+</option>
-                <option value="1000000">1M+</option>
-              </select>
-            </label>
-            <label class="store-filter">
-              <span>Category</span>
-              <select id="store-filter-category" class="neon-select" aria-label="Filter by category">
-                <option value="">All</option>
-              </select>
-            </label>
-            <label class="store-filter">
-              <span>Min. rating</span>
-              <select id="store-filter-rating" class="neon-select" aria-label="Filter by minimum rating">
-                <option value="0">All</option>
-                <option value="3">3★ and up</option>
-                <option value="4">4★ and up</option>
-                <option value="4.5">4.5★ and up</option>
-              </select>
-            </label>
-          </div>
+          <!-- Statistics + selected extension preview -->
+          <aside class="store-insights" aria-label="Statistics and preview">
+            <div class="insights-stats">
+              <div class="sidebar-heading"><span>Overview</span></div>
+              <div class="stat-grid">
+                <div class="stat-card">
+                  <span class="stat-label">Extensions</span>
+                  <strong id="insight-count">0</strong>
+                  <span id="insight-count-note" class="stat-note">0 shown</span>
+                </div>
+                <div class="stat-card">
+                  <span class="stat-label">Verified</span>
+                  <strong id="insight-verified">0</strong>
+                  <span class="stat-note">publishers</span>
+                </div>
+                <div class="stat-card">
+                  <span class="stat-label">Avg. rating</span>
+                  <strong id="insight-rating">—</strong>
+                  <span class="stat-note">★ average</span>
+                </div>
+                <div class="stat-card">
+                  <span class="stat-label">Selected</span>
+                  <strong id="insight-selected">0</strong>
+                  <span class="stat-note">ready to install</span>
+                </div>
+              </div>
+            </div>
+            <div class="insights-preview">
+              <div class="sidebar-heading"><span>Preview</span></div>
+              <p id="preview-empty" class="preview-empty">Hover or select a card to inspect it.</p>
+              <article id="preview-content" class="preview-card is-hidden">
+                <div class="preview-hero">
+                  <div id="preview-icon" class="preview-icon"><span id="preview-initials">ES</span></div>
+                  <div class="preview-identity">
+                    <h3 id="preview-name"></h3>
+                    <span id="preview-author"></span>
+                    <span id="preview-category" class="preview-category"></span>
+                  </div>
+                </div>
+                <div id="preview-meta" class="preview-meta ext-store"></div>
+                <p id="preview-desc" class="preview-desc"></p>
+                <div id="preview-id" class="preview-id"></div>
+                <a id="preview-link" class="btn-outline preview-link" href="#" target="_blank" rel="noopener">Open in Web Store</a>
+              </article>
+            </div>
+          </aside>
 
         </div>
-
-        <div id="store-selection-bar" class="selection-bar is-hidden" aria-live="polite">
-          <label class="sel-check sel-all" title="Toggle all results">
-            <input type="checkbox" id="store-select-all" data-action="store-select-all">
-            <span class="sel-check-box"></span>
-          </label>
-          <span id="store-selection-count" class="selection-count">0 selected</span>
-          <button id="install-store-btn" class="btn-neon btn-sm" type="button">Install Selected</button>
-        </div>
-        <p id="store-install-hint" class="store-status is-hidden">
-          Saves your selected IDs to Downloads, then run
-          <code>tools\install-extensions.cmd</code> to batch-install the
-          matching <code>&lt;id&gt;.crx</code> files (you must have them).
-        </p>
-
-        <div id="store-install-progress" class="launch-progress is-hidden" role="status" aria-live="polite">
-          <span class="spinner" aria-hidden="true"></span>
-          <span id="store-install-progress-text">Opening store pages…</span>
-        </div>
-
-        <div id="store-results" class="store-results" aria-live="polite"></div>
       </div>
     </section>
 
