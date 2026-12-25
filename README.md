@@ -2,7 +2,7 @@
 
 Export, import, and synchronize your browser extensions seamlessly across profiles and accounts.
 
-A premium, enterprise-grade **Manifest V3** browser extension for Chromium-based browsers (Brave, Chrome, Edge).
+A **Manifest V3** browser extension for Chromium-based browsers (Brave, Chrome, Edge).
 
 ## Features
 
@@ -10,7 +10,7 @@ A premium, enterprise-grade **Manifest V3** browser extension for Chromium-based
 - **Secure Import Wizard** — Parse uploaded backup JSON files into an interactive checklist dashboard. A primary neon "Initialize Sync Launch" button sequentially opens the Chrome Web Store installation pages in targeted browser tabs (MV3-safe, since silent background installation is blocked).
 - **Cross-Account Cloud Sync** — Serialized payloads are saved to `chrome.storage.sync` and automatically propagate to every browser signed into your account.
 - **Custom Endpoint Sync** — Power users can hook up an external database webhook or custom REST API URL; payloads are POSTed as JSON on every refresh.
-- **Automatic Web Store Search** — A public CORS relay (`https://r.jina.ai`) is built in, so Search works immediately on a fresh browser profile/new PC. No proxy setup is required; a custom proxy can still be entered in Settings.
+- **Web Store Search** — Search and extension details go through the public third-party relay `https://r.jina.ai` by default, so your search terms and extension IDs are sent to it. You can set your own proxy in Settings.
 
 ## Structure
 
